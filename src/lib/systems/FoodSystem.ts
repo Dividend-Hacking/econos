@@ -3,6 +3,7 @@
  *
  * Food requirements:
  * - Every participant needs 10 food units per tick to survive
+ * - Mine workers need 15 food per tick (1.5x multiplier)
  * - Food is consumed from the participant's inventory
  *
  * Feeding priority:
@@ -27,6 +28,7 @@ import {
   NeedsComponent,
   FamilyComponent,
 } from '@/lib/entities/base/Component';
+import type { MiningSystem } from './MiningSystem';
 
 /**
  * Configuration for the food system.
@@ -48,6 +50,8 @@ export class FoodSystem implements System {
   readonly priority = SYSTEM_PRIORITIES.FOOD;
 
   private engine!: SimulationEngine;
+  /** Reference to MiningSystem for checking mine worker status */
+  private miningSystem: MiningSystem | null = null;
 
   /**
    * Default configuration values.
@@ -60,9 +64,13 @@ export class FoodSystem implements System {
 
   /**
    * Initializes the system with engine references.
+   * Gets reference to MiningSystem for mine worker food calculations.
    */
   initialize(engine: SimulationEngine): void {
     this.engine = engine;
+    // Get MiningSystem reference for checking mine worker status
+    // Note: This is set after all systems are initialized
+    this.miningSystem = engine.getSystem<MiningSystem>('MiningSystem') ?? null;
   }
 
   /**
@@ -126,6 +134,7 @@ export class FoodSystem implements System {
 
   /**
    * All participants try to feed themselves from their own inventory.
+   * Mine workers consume 1.5x normal food (15 instead of 10).
    */
   private feedSelf(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -146,8 +155,12 @@ export class FoodSystem implements System {
       // Skip children who have parents (they were already fed above)
       if (isChild && hasParent) continue;
 
-      // Try to eat
-      const foodNeeded = this.config.foodPerTick;
+      // Calculate food needed - mine workers consume 1.5x (15 instead of 10)
+      let foodNeeded = this.config.foodPerTick;
+      if (this.miningSystem?.isWorkerInMine(participant.id)) {
+        foodNeeded = Math.ceil(foodNeeded * this.miningSystem.getFoodMultiplier());
+      }
+
       const foodAvailable = inventory.getQuantity('food');
 
       if (foodAvailable >= foodNeeded) {

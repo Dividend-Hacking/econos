@@ -42,12 +42,14 @@ import {
   FamilyComponent,
   FarmPlotComponent,
   AnimalComponent,
+  PositionComponent,
 } from '@/lib/entities/base/Component';
 import {
   PopulationSystem,
   ReproductionSystem,
   LaborSystem,
   AssetSystem,
+  MiningSystem,
   FarmingSystem,
   ProductionSystem,
   HuntingSystem,
@@ -185,6 +187,7 @@ export class SimulationEngine {
     this.registerSystem(new ReproductionSystem());   // 150: Adults create children
     this.registerSystem(new LaborSystem());          // 200: Assign workers
     this.registerSystem(new AssetSystem());          // 250: Asset management
+    this.registerSystem(new MiningSystem());         // 275: Mine construction and extraction
     this.registerSystem(new FarmingSystem());        // 280: Farm plot management
     this.registerSystem(new ProductionSystem());     // 300: Resource production
     this.registerSystem(new HuntingSystem());        // 350: Animal hunting
@@ -523,6 +526,7 @@ export class SimulationEngine {
       participant.addComponent(new NeedsComponent(100, 1)); // Nutrition decay rate of 1 per tick
       participant.addComponent(new LifespanComponent(age, maxAge, 100, 0));
       participant.addComponent(new FamilyComponent(null)); // No parent (founding generation)
+      participant.addComponent(new PositionComponent()); // Position for visual grid (set by MiningSystem)
 
       // Give initial food supply (enough for sustainable start)
       // More food allows time to establish hunting/farming before starvation

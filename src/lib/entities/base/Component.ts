@@ -15,7 +15,7 @@
  * A Bank might have: Wallet + Deposits + LoanPortfolio
  */
 
-import type { ComponentType, ComponentData, LifeStage, FarmState } from '@/types';
+import type { ComponentType, ComponentData, LifeStage, FarmState, MineState } from '@/types';
 
 /**
  * Base Component class that all components extend.
@@ -1099,6 +1099,242 @@ export class AnimalComponent extends Component {
   clone(): AnimalComponent {
     const copy = new AnimalComponent(this.position.x, this.position.y);
     copy.foodYield = this.foodYield;
+    return copy;
+  }
+}
+
+/**
+ * MineComponent - Tracks mine construction and operation state.
+ *
+ * Mine lifecycle:
+ * 1. UNDER_CONSTRUCTION: Workers dig the mine (5 work units total)
+ *    - Multiple workers can collaborate (e.g., 5 workers = 1 tick)
+ * 2. OPERATIONAL: Up to 20 workers can extract resources
+ *    - Each worker extracts 10 minerals per tick
+ *    - Working in mine consumes 1.5x normal food (15 instead of 10)
+ * 3. DEPLETED: Resources exhausted (10,000 total), mine collapses
+ *
+ * Visual representation:
+ * - 5 concentric squares, each layer representing 1 work unit
+ * - Light gray (outer) to black (inner center)
+ */
+export class MineComponent extends Component {
+  readonly type = 'MINE' as const;
+
+  /** Current state of the mine */
+  state: MineState;
+  /** Construction progress (0-5 work units to complete) */
+  constructionProgress: number;
+  /** IDs of workers currently inside or working on the mine */
+  workerIds: string[];
+  /** Maximum workers allowed inside (default 20) */
+  maxWorkers: number;
+  /** Resources remaining for extraction */
+  resourcesRemaining: number;
+  /** Maximum resource capacity (default 10,000) */
+  maxResources: number;
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+
+  constructor(x: number = 0, y: number = 0) {
+    super();
+    this.state = 'UNDER_CONSTRUCTION';
+    this.constructionProgress = 0;
+    this.workerIds = [];
+    this.maxWorkers = 20;
+    this.resourcesRemaining = 10000;
+    this.maxResources = 10000;
+    this.position = { x, y };
+  }
+
+  /**
+   * Adds construction progress from workers.
+   * Each worker contributes 1 work unit per tick.
+   *
+   * @param workUnits - Amount of progress to add
+   * @returns true if mine completed this tick
+   */
+  addConstructionProgress(workUnits: number): boolean {
+    if (this.state !== 'UNDER_CONSTRUCTION') return false;
+
+    this.constructionProgress += workUnits;
+    if (this.constructionProgress >= 5) {
+      this.state = 'OPERATIONAL';
+      this.constructionProgress = 5;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Adds a worker to the mine.
+   *
+   * @param workerId - ID of the worker to add
+   * @returns true if worker was added, false if mine is full
+   */
+  addWorker(workerId: string): boolean {
+    if (this.state !== 'OPERATIONAL') return false;
+    if (this.workerIds.length >= this.maxWorkers) return false;
+    if (this.workerIds.includes(workerId)) return false;
+
+    this.workerIds.push(workerId);
+    return true;
+  }
+
+  /**
+   * Removes a worker from the mine.
+   *
+   * @param workerId - ID of the worker to remove
+   */
+  removeWorker(workerId: string): void {
+    const index = this.workerIds.indexOf(workerId);
+    if (index !== -1) {
+      this.workerIds.splice(index, 1);
+    }
+  }
+
+  /**
+   * Extracts resources from the mine.
+   * Each worker extracts 10 minerals per tick.
+   *
+   * @param amount - Amount to extract
+   * @returns Actual amount extracted (may be less if depleted)
+   */
+  extractResources(amount: number): number {
+    if (this.state !== 'OPERATIONAL') return 0;
+
+    const extracted = Math.min(amount, this.resourcesRemaining);
+    this.resourcesRemaining -= extracted;
+
+    if (this.resourcesRemaining <= 0) {
+      this.state = 'DEPLETED';
+    }
+
+    return extracted;
+  }
+
+  /**
+   * Checks if the mine has space for more workers.
+   */
+  hasSpace(): boolean {
+    return this.state === 'OPERATIONAL' && this.workerIds.length < this.maxWorkers;
+  }
+
+  /**
+   * Gets the number of workers currently inside.
+   */
+  getWorkerCount(): number {
+    return this.workerIds.length;
+  }
+
+  /**
+   * Clears all workers from the mine.
+   * Used when mine collapses or for reset.
+   */
+  clearWorkers(): void {
+    this.workerIds = [];
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      state: this.state,
+      constructionProgress: this.constructionProgress,
+      workerIds: [...this.workerIds],
+      maxWorkers: this.maxWorkers,
+      resourcesRemaining: this.resourcesRemaining,
+      maxResources: this.maxResources,
+      position: { ...this.position },
+    };
+  }
+
+  clone(): MineComponent {
+    const copy = new MineComponent(this.position.x, this.position.y);
+    copy.state = this.state;
+    copy.constructionProgress = this.constructionProgress;
+    copy.workerIds = [...this.workerIds];
+    copy.maxWorkers = this.maxWorkers;
+    copy.resourcesRemaining = this.resourcesRemaining;
+    copy.maxResources = this.maxResources;
+    return copy;
+  }
+}
+
+/**
+ * PositionComponent - Tracks participant location on the visual grid.
+ *
+ * Participants teleport to work locations each tick (instant movement):
+ * - Miners appear at/inside their assigned mine
+ * - Farmers appear near their assigned farm plot
+ * - Others use hash-based positioning as fallback
+ *
+ * This component enables visual representation of where participants
+ * are currently working in the simulation grid.
+ */
+export class PositionComponent extends Component {
+  readonly type = 'POSITION' as const;
+
+  /** Current X coordinate on the grid */
+  x: number;
+  /** Current Y coordinate on the grid */
+  y: number;
+  /** ID of entity this participant is working at (mine, farm plot, etc.) */
+  workLocationId: string | null;
+
+  constructor(x: number = 0, y: number = 0) {
+    super();
+    this.x = x;
+    this.y = y;
+    this.workLocationId = null;
+  }
+
+  /**
+   * Teleports the participant to a new position.
+   *
+   * @param x - New X coordinate
+   * @param y - New Y coordinate
+   */
+  teleportTo(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+  }
+
+  /**
+   * Sets the work location for this participant.
+   * Position is set with a slight random offset to spread workers visually.
+   *
+   * @param entityId - ID of the work location entity (null to clear)
+   * @param position - Position of the work location
+   */
+  setWorkLocation(entityId: string | null, position?: { x: number; y: number }): void {
+    this.workLocationId = entityId;
+    if (position) {
+      // Slight random offset to spread workers around the location
+      const offset = entityId ? 30 : 0;
+      this.x = position.x + (Math.random() - 0.5) * offset;
+      this.y = position.y + (Math.random() - 0.5) * offset;
+    }
+  }
+
+  /**
+   * Clears the work location assignment.
+   */
+  clearWorkLocation(): void {
+    this.workLocationId = null;
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      x: this.x,
+      y: this.y,
+      workLocationId: this.workLocationId,
+    };
+  }
+
+  clone(): PositionComponent {
+    const copy = new PositionComponent(this.x, this.y);
+    copy.workLocationId = this.workLocationId;
     return copy;
   }
 }

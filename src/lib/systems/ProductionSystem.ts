@@ -24,6 +24,7 @@ import {
   InventoryComponent,
   LaborComponent,
   LifespanComponent,
+  PositionComponent,
 } from '@/lib/entities/base/Component';
 
 /**
@@ -118,6 +119,9 @@ export class ProductionSystem implements System {
    * Mining - extracts minerals from the ground.
    * Anyone can mine. Small chance of discovering gold.
    * Asset bonus increases production rate.
+   *
+   * NOTE: Participants assigned to a mine (via MiningSystem) are skipped here
+   * as their mining is handled by the MiningSystem.
    */
   private processMining(
     participantId: string,
@@ -125,6 +129,17 @@ export class ProductionSystem implements System {
     inventory: InventoryComponent,
     tick: Tick
   ): void {
+    // Check if participant is assigned to a mine - if so, skip abstract mining
+    // MiningSystem handles their resource extraction
+    const participant = this.engine.entityManager.get(participantId);
+    if (participant) {
+      const position = participant.getComponent<PositionComponent>('POSITION');
+      if (position?.workLocationId) {
+        // This miner is working at a mine, MiningSystem handles their production
+        return;
+      }
+    }
+
     const config = this.engine.config;
     const minerals = config.resources.minerals;
     if (minerals.length === 0) return;

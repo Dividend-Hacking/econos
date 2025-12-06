@@ -9,7 +9,9 @@
  * - Random scatter positioning with consistent seeding
  * - Life stage rendering for participants (CHILD, YOUNG_ADULT, ADULT, OLD)
  * - Farm state rendering for farm plots (EMPTY, PLANTING, GROWING, HARVEST)
- * - Position-aware rendering for animals and farm plots
+ * - Mine state rendering (UNDER_CONSTRUCTION, OPERATIONAL, DEPLETED)
+ * - Position-aware rendering for animals, farm plots, and mines
+ * - Participant teleportation to work locations via POSITION component
  * - Hover detection for tooltip display
  * - Memoized for performance with many entities
  */
@@ -17,7 +19,18 @@
 'use client';
 
 import { memo, useMemo, useState, useCallback } from 'react';
-import type { SerializedEntity, EntityId, LifeStage, FarmState, LifespanComponentData, FarmPlotComponentData, AnimalComponentData } from '@/types';
+import type {
+  SerializedEntity,
+  EntityId,
+  LifeStage,
+  FarmState,
+  MineState,
+  LifespanComponentData,
+  FarmPlotComponentData,
+  AnimalComponentData,
+  MineComponentData,
+  PositionComponentData,
+} from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
 
@@ -104,15 +117,53 @@ function getFarmState(entity: SerializedEntity): FarmState | undefined {
 }
 
 /**
+ * Extracts the mine state and construction progress from a mine entity.
+ * Mine states: UNDER_CONSTRUCTION, OPERATIONAL, DEPLETED
+ *
+ * @param entity - The entity to check
+ * @returns Object with state and progress, or undefined if not a mine
+ */
+function getMineInfo(entity: SerializedEntity): { state: MineState; progress: number } | undefined {
+  if (entity.type !== 'MINE') return undefined;
+
+  const mine = entity.components['MINE'] as MineComponentData | undefined;
+  if (!mine) return undefined;
+
+  return {
+    state: mine.state,
+    progress: mine.constructionProgress,
+  };
+}
+
+/**
  * Gets the position for an entity.
- * Animals and farm plots use their stored position; others use hash-based positioning.
+ * Entities with position components use their stored position.
+ * Participants can teleport to work locations via POSITION component.
+ * Animals, farm plots, and mines use their embedded positions.
+ * Others use hash-based positioning as fallback.
  *
  * @param entity - The entity to position
  * @param gridSize - The size of the grid
  * @returns The position coordinates
  */
 function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number): { x: number; y: number } {
-  // Check if entity has a position in its component (animals and farm plots)
+  // Check if participant has a position component (for work location teleportation)
+  if (entity.type === 'PARTICIPANT') {
+    const position = entity.components['POSITION'] as PositionComponentData | undefined;
+    if (position && position.x !== undefined && position.y !== undefined) {
+      return { x: position.x, y: position.y };
+    }
+  }
+
+  // Mines have position embedded in their component
+  if (entity.type === 'MINE') {
+    const mineComp = entity.components['MINE'] as MineComponentData | undefined;
+    if (mineComp?.position) {
+      return mineComp.position;
+    }
+  }
+
+  // Animals have position in their component
   if (entity.type === 'ANIMAL') {
     const animalComp = entity.components['ANIMAL'] as AnimalComponentData | undefined;
     if (animalComp?.position) {
@@ -120,6 +171,7 @@ function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number)
     }
   }
 
+  // Farm plots have position in their component
   if (entity.type === 'FARM_PLOT') {
     const farmComp = entity.components['FARM_PLOT'] as FarmPlotComponentData | undefined;
     if (farmComp?.position) {
@@ -127,7 +179,7 @@ function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number)
     }
   }
 
-  // Default: use hash-based positioning
+  // Default: use hash-based positioning for entities without explicit positions
   return getEntityPosition(entity.id, gridSize);
 }
 
@@ -147,15 +199,22 @@ export const EntityRenderer = memo(function EntityRenderer({
 
   /**
    * Calculate positions and visual properties for all entities.
+   * Includes life stage for participants, farm state for plots,
+   * and mine state/progress for mines.
    * Memoized to avoid recalculating on every render.
    */
   const entityPositions = useMemo(() => {
-    return entities.map((entity) => ({
-      entity,
-      position: getEntityPositionFromEntity(entity, gridSize),
-      lifeStage: getLifeStage(entity),
-      farmState: getFarmState(entity),
-    }));
+    return entities.map((entity) => {
+      const mineInfo = getMineInfo(entity);
+      return {
+        entity,
+        position: getEntityPositionFromEntity(entity, gridSize),
+        lifeStage: getLifeStage(entity),
+        farmState: getFarmState(entity),
+        mineState: mineInfo?.state,
+        mineProgress: mineInfo?.progress,
+      };
+    });
   }, [entities, gridSize]);
 
   /**
@@ -182,7 +241,7 @@ export const EntityRenderer = memo(function EntityRenderer({
   return (
     <>
       {/* Render all entities */}
-      {entityPositions.map(({ entity, position, lifeStage, farmState }) => (
+      {entityPositions.map(({ entity, position, lifeStage, farmState, mineState, mineProgress }) => (
         <div
           key={entity.id}
           className="absolute"
@@ -200,6 +259,8 @@ export const EntityRenderer = memo(function EntityRenderer({
             isHovered={hoveredEntity?.id === entity.id}
             lifeStage={lifeStage}
             farmState={farmState}
+            mineState={mineState}
+            mineProgress={mineProgress}
           />
         </div>
       ))}

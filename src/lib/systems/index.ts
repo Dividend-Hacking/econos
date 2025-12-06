@@ -8,6 +8,7 @@
  * - ReproductionSystem: Birth of new children from adult participants
  * - LaborSystem: Work assignment and wage payment
  * - AssetSystem: Asset building, ownership, and operation
+ * - MiningSystem: Mine construction, extraction, and collapse
  * - FarmingSystem: Farm plot management and harvesting
  * - ProductionSystem: Resource extraction and creation
  * - HuntingSystem: Animal spawning and hunting for food
@@ -26,6 +27,7 @@ export { PopulationSystem } from './PopulationSystem';
 export { ReproductionSystem } from './ReproductionSystem';
 export { LaborSystem } from './LaborSystem';
 export { AssetSystem } from './AssetSystem';
+export { MiningSystem } from './MiningSystem';
 export { FarmingSystem } from './FarmingSystem';
 export { ProductionSystem } from './ProductionSystem';
 export { HuntingSystem } from './HuntingSystem';
@@ -46,30 +48,32 @@ export { DecaySystem } from './DecaySystem';
  * 2. REPRODUCTION: Adults create children
  * 3. LABOR: Assign workers
  * 4. ASSETS: Manage assets and operators
- * 5. FARMING: Advance farm plots, harvest crops
- * 6. PRODUCTION: Produce resources (only productive participants)
- * 7. HUNTING: Spawn animals, process hunts for food
- * 8. MARKET: Trade resources
- * 9. FOOD: Distribute food, apply starvation
- * 10. CONSUMPTION: Other resource consumption
- * 11. BANKING: Process banking operations
- * 12. MONETARY: Central bank operations
- * 13. FISCAL: Taxes and government spending
- * 14. DECAY: Asset depreciation
+ * 5. MINING: Mine construction, extraction, collapse
+ * 6. FARMING: Advance farm plots, harvest crops
+ * 7. PRODUCTION: Produce resources (only productive participants)
+ * 8. HUNTING: Spawn animals, process hunts for food
+ * 9. MARKET: Trade resources
+ * 10. FOOD: Distribute food, apply starvation
+ * 11. CONSUMPTION: Other resource consumption
+ * 12. BANKING: Process banking operations
+ * 13. MONETARY: Central bank operations
+ * 14. FISCAL: Taxes and government spending
+ * 15. DECAY: Asset depreciation
  */
 export const SYSTEM_PRIORITIES = {
   POPULATION: 100,   // First: age participants, process deaths
   REPRODUCTION: 150, // Second: adults create children
   LABOR: 200,        // Third: assign workers
   ASSETS: 250,       // Fourth: manage assets and operators
-  FARMING: 280,      // Fifth: farm plot management
-  PRODUCTION: 300,   // Sixth: produce resources
-  HUNTING: 350,      // Seventh: animal spawning and hunting
-  MARKET: 400,       // Eighth: trade resources
-  FOOD: 450,         // Ninth: food distribution and starvation
-  CONSUMPTION: 500,  // Tenth: other consumption
-  BANKING: 600,      // Eleventh: process banking
-  MONETARY: 700,     // Twelfth: central bank operations
-  FISCAL: 800,       // Thirteenth: collect taxes, distribute spending
+  MINING: 275,       // Fifth: mine construction and extraction
+  FARMING: 280,      // Sixth: farm plot management
+  PRODUCTION: 300,   // Seventh: produce resources
+  HUNTING: 350,      // Eighth: animal spawning and hunting
+  MARKET: 400,       // Ninth: trade resources
+  FOOD: 450,         // Tenth: food distribution and starvation
+  CONSUMPTION: 500,  // Eleventh: other consumption
+  BANKING: 600,      // Twelfth: process banking
+  MONETARY: 700,     // Thirteenth: central bank operations
+  FISCAL: 800,       // Fourteenth: collect taxes, distribute spending
   DECAY: 900,        // Last: asset decay
 } as const;

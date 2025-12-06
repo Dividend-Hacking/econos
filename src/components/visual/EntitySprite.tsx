@@ -18,7 +18,7 @@
 import { memo } from 'react';
 import type { EntityType } from '@/types';
 
-import type { LifeStage, FarmState } from '@/types';
+import type { LifeStage, FarmState, MineState } from '@/types';
 
 /**
  * Terminal color palette matching Bloomberg aesthetic.
@@ -33,6 +33,8 @@ const ENTITY_COLORS: Record<string, string> = {
   ASSET: '#f59e0b',            // Amber
   ANIMAL: '#d97706',           // Amber brown for animals
   FARM_PLOT: '#84cc16',        // Lime green for farms
+  MINE: '#6b7280',             // Gray for mines
+  MINE_OPERATIONAL: '#f59e0b', // Amber for operational mines
   MINERAL_RESOURCE: '#6b7280', // Gray
   GROWN_RESOURCE: '#22c55e',   // Green
   REFINED_RESOURCE: '#94a3b8', // Silver
@@ -55,6 +57,10 @@ interface EntitySpriteProps {
   lifeStage?: LifeStage;
   /** Farm state for farm plot entities (affects sprite appearance) */
   farmState?: FarmState;
+  /** Mine state for mine entities (affects sprite appearance) */
+  mineState?: MineState;
+  /** Construction progress for mines (0-5) */
+  mineProgress?: number;
 }
 
 /**
@@ -382,6 +388,97 @@ function FarmPlotSprite({
 }
 
 /**
+ * Mine sprite - Concentric squares showing construction progress.
+ * 5 layers from light gray (outer) to black (inner center).
+ * Each layer represents 1 work-unit of progress (5 total to complete).
+ *
+ * States:
+ * - UNDER_CONSTRUCTION: Show layers based on progress (0-5)
+ * - OPERATIONAL: All layers visible with amber center glow
+ * - DEPLETED: Collapsed appearance with X mark
+ */
+function MineSprite({
+  color,
+  size,
+  progress = 0,
+  state = 'UNDER_CONSTRUCTION',
+}: {
+  color: string;
+  size: number;
+  progress?: number;
+  state?: MineState;
+}) {
+  // Colors from outer (light) to inner (dark) - 5 layers
+  const layerColors = [
+    '#9ca3af', // Layer 1: Light gray (outer)
+    '#6b7280', // Layer 2: Gray
+    '#4b5563', // Layer 3: Dark gray
+    '#374151', // Layer 4: Darker gray
+    '#1f2937', // Layer 5: Near black (center)
+  ];
+
+  // How many layers to show based on progress
+  const visibleLayers = state === 'OPERATIONAL' ? 5 : Math.min(5, Math.floor(progress));
+
+  // Depleted mines show collapsed appearance
+  if (state === 'DEPLETED') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+        {/* Collapsed mine - single gray square with X */}
+        <rect x="2" y="2" width="12" height="12" fill="#4b5563" opacity="0.5" />
+        <line x1="3" y1="3" x2="13" y2="13" stroke="#6b7280" strokeWidth="1.5" />
+        <line x1="13" y1="3" x2="3" y2="13" stroke="#6b7280" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Draw concentric squares from outer to inner */}
+      {layerColors.map((layerColor, index) => {
+        const isVisible = index < visibleLayers;
+        if (!isVisible) return null;
+
+        // Calculate inset for each layer (outer is largest)
+        const inset = index * 1.4;
+        const layerSize = 14 - index * 2.8;
+
+        return (
+          <rect
+            key={index}
+            x={1 + inset}
+            y={1 + inset}
+            width={layerSize}
+            height={layerSize}
+            fill={layerColor}
+            opacity={state === 'OPERATIONAL' ? 1 : 0.8}
+          />
+        );
+      })}
+
+      {/* Operational indicator - amber center dot */}
+      {state === 'OPERATIONAL' && (
+        <circle cx="8" cy="8" r="2" fill="#f59e0b" />
+      )}
+
+      {/* Under construction indicator - show progress */}
+      {state === 'UNDER_CONSTRUCTION' && progress > 0 && progress < 5 && (
+        <text
+          x="8"
+          y="10"
+          fontSize="6"
+          fill="#f59e0b"
+          textAnchor="middle"
+          fontFamily="monospace"
+        >
+          {Math.floor(progress)}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+/**
  * EntitySprite - Renders the appropriate sprite for an entity type.
  *
  * Handles life stages for participants and growth states for farm plots.
@@ -394,6 +491,8 @@ export const EntitySprite = memo(function EntitySprite({
   className = '',
   lifeStage,
   farmState,
+  mineState,
+  mineProgress,
 }: EntitySpriteProps) {
   // Determine color based on entity type and life stage
   let color = ENTITY_COLORS[type] || '#6b7280';
@@ -439,6 +538,8 @@ export const EntitySprite = memo(function EntitySprite({
         return <AnimalSprite color={color} size={size} />;
       case 'FARM_PLOT':
         return <FarmPlotSprite color={color} size={size} state={farmState} />;
+      case 'MINE':
+        return <MineSprite color={color} size={size} state={mineState} progress={mineProgress} />;
       case 'MINERAL_RESOURCE':
         return <MineralSprite color={color} size={size} />;
       case 'GROWN_RESOURCE':

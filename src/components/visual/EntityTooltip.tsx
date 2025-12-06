@@ -32,6 +32,7 @@ const TYPE_LABELS: Record<string, string> = {
   CENTRAL_BANK: 'Central Bank',
   BANKING_SYSTEM: 'Banking System',
   ASSET: 'Asset',
+  MINE: 'Mine',
   MINERAL_RESOURCE: 'Mineral',
   GROWN_RESOURCE: 'Grown Resource',
   REFINED_RESOURCE: 'Refined Resource',
@@ -47,6 +48,7 @@ const TYPE_COLORS: Record<string, string> = {
   CENTRAL_BANK: 'bg-yellow-500/20 text-yellow-400',
   BANKING_SYSTEM: 'bg-cyan-500/20 text-cyan-400',
   ASSET: 'bg-amber-500/20 text-amber-400',
+  MINE: 'bg-gray-500/20 text-gray-400',
   MINERAL_RESOURCE: 'bg-gray-500/20 text-gray-400',
   GROWN_RESOURCE: 'bg-green-500/20 text-green-400',
   REFINED_RESOURCE: 'bg-slate-500/20 text-slate-400',
@@ -156,6 +158,39 @@ function getEntityStats(entity: SerializedEntity): Array<{ label: string; value:
       label: 'Amount',
       value: components.QUANTITY.amount.toFixed(0),
     });
+  }
+
+  // Mine-specific stats
+  if (entity.type === 'MINE' && components.MINE) {
+    const mine = components.MINE;
+
+    if (mine.state === 'UNDER_CONSTRUCTION') {
+      // Under construction: show progress
+      stats.push({
+        label: 'Progress',
+        value: `${mine.constructionProgress}/5`,
+      });
+      stats.push({
+        label: 'Workers',
+        value: mine.workerIds?.length?.toString() || '0',
+      });
+    } else if (mine.state === 'OPERATIONAL') {
+      // Operational: show workers and resources
+      stats.push({
+        label: 'Workers',
+        value: `${mine.workerIds?.length || 0}/${mine.maxWorkers}`,
+      });
+      stats.push({
+        label: 'Resources',
+        value: mine.resourcesRemaining?.toLocaleString() || '0',
+      });
+    } else if (mine.state === 'DEPLETED') {
+      // Depleted: show collapsed status
+      stats.push({
+        label: 'Status',
+        value: 'Collapsed',
+      });
+    }
   }
 
   return stats.slice(0, 4); // Limit to 4 stats for space

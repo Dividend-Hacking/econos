@@ -1,0 +1,467 @@
+/**
+ * MiningSystem - Manages mine construction, operation, and resource extraction.
+ *
+ * Mining workflow:
+ * 1. If no available mine exists, miners dig a new one
+ * 2. Multiple workers can contribute to construction (1 work unit each per tick)
+ * 3. Mine completes at 5 work units (visual: 5 concentric squares)
+ * 4. Operational mines allow up to 20 workers
+ * 5. Each worker extracts 10 minerals per tick (rarity-weighted distribution)
+ * 6. Working in mines costs 1.5x food (15 instead of 10)
+ * 7. Mine collapses when 10,000 resources depleted
+ *
+ * Mineral distribution (per tick per worker):
+ * - Copper: ~50% chance (most common)
+ * - Iron: ~30% chance
+ * - Tungsten: ~15% chance (rare)
+ * - Gold: ~5% chance (very rare, used for money)
+ */
+
+import type { Tick, EntityId } from '@/types';
+import type { System, SimulationEngine } from '@/lib/engine/SimulationEngine';
+import { SYSTEM_PRIORITIES } from './index';
+import {
+  InventoryComponent,
+  LaborComponent,
+  LifespanComponent,
+  MineComponent,
+  PositionComponent,
+} from '@/lib/entities/base/Component';
+
+/**
+ * Mineral rarity weights for weighted random selection.
+ * Must sum to 1.0. Gold is rarest, used for money creation.
+ */
+const MINERAL_WEIGHTS: Record<string, number> = {
+  Copper: 0.50,    // Most common - used in asset making
+  Iron: 0.30,      // Third rarest - heavily used in assets
+  Tungsten: 0.15,  // Second rarest - valuable assets
+  Gold: 0.05,      // Very rare - used for money (gold standard)
+};
+
+/**
+ * Configuration for the mining system.
+ */
+interface MiningConfig {
+  /** Work units required to complete a mine */
+  constructionWorkUnits: number;
+  /** Maximum workers per mine */
+  maxWorkersPerMine: number;
+  /** Resources per mine */
+  resourcesPerMine: number;
+  /** Minerals extracted per worker per tick */
+  extractionRate: number;
+  /** Food multiplier for mine workers (1.5x = 15 food per tick) */
+  foodMultiplier: number;
+  /** Grid size for positioning */
+  gridSize: number;
+}
+
+/**
+ * MiningSystem - Handles mine construction, extraction, and collapse.
+ */
+export class MiningSystem implements System {
+  readonly name = 'MiningSystem';
+  readonly priority = SYSTEM_PRIORITIES.MINING;
+
+  private engine!: SimulationEngine;
+
+  /** Configuration for mining mechanics */
+  private config: MiningConfig = {
+    constructionWorkUnits: 5,
+    maxWorkersPerMine: 20,
+    resourcesPerMine: 10000,
+    extractionRate: 10,
+    foodMultiplier: 1.5,
+    gridSize: 3000,
+  };
+
+  /** Track workers assigned to mines this tick (for food calculation) */
+  private mineWorkerIds: Set<string> = new Set();
+
+  /**
+   * Initializes the system with engine references.
+   */
+  initialize(engine: SimulationEngine): void {
+    this.engine = engine;
+  }
+
+  /**
+   * Updates the system for one tick.
+   * Processes mine construction, assignment, extraction, and collapse.
+   */
+  update(tick: Tick): void {
+    // Clear the mine worker tracking for this tick
+    this.mineWorkerIds.clear();
+
+    // 1. Clear previous tick's worker assignments from mines
+    this.clearMineWorkers();
+
+    // 2. Assign miners to operational mines or mines under construction
+    this.assignMiners(tick);
+
+    // 3. Process mine construction progress
+    this.processConstruction(tick);
+
+    // 4. Process resource extraction from operational mines
+    this.processExtraction(tick);
+
+    // 5. Handle depleted mines (collapse)
+    this.handleDepletedMines(tick);
+  }
+
+  /**
+   * Clears all worker assignments from mines at the start of each tick.
+   * Workers are re-assigned fresh each tick based on current conditions.
+   */
+  private clearMineWorkers(): void {
+    const mines = this.engine.entityManager.getByType('MINE');
+
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (mineComp) {
+        mineComp.clearWorkers();
+      }
+    }
+  }
+
+  /**
+   * Assigns mining-skilled participants to mines.
+   * If no mine is available, starts digging a new one.
+   */
+  private assignMiners(tick: Tick): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+    const mines = this.engine.entityManager.getByType('MINE');
+
+    // Find miners (participants with MINING as primary skill who are productive)
+    const miners: Array<{
+      id: string;
+      entity: ReturnType<typeof this.engine.entityManager.get>;
+      labor: LaborComponent;
+    }> = [];
+
+    for (const participant of participants) {
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+      if (!lifespan || !lifespan.isProductive()) continue;
+
+      const labor = participant.getComponent<LaborComponent>('LABOR');
+      if (!labor) continue;
+
+      // Check if primary skill is MINING
+      const primarySkill = this.getPrimarySkill(labor);
+      if (primarySkill !== 'MINING') continue;
+
+      miners.push({ id: participant.id, entity: participant, labor });
+    }
+
+    if (miners.length === 0) return;
+
+    // Categorize mines by state
+    const operationalMines: Array<{ id: string; comp: MineComponent }> = [];
+    const constructionMines: Array<{ id: string; comp: MineComponent }> = [];
+
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (!mineComp) continue;
+
+      if (mineComp.state === 'OPERATIONAL' && mineComp.hasSpace()) {
+        operationalMines.push({ id: mine.id, comp: mineComp });
+      } else if (mineComp.state === 'UNDER_CONSTRUCTION') {
+        constructionMines.push({ id: mine.id, comp: mineComp });
+      }
+    }
+
+    // Assign miners to available mines
+    for (const miner of miners) {
+      let assigned = false;
+
+      // First, try to join an operational mine with space
+      for (const mine of operationalMines) {
+        if (mine.comp.addWorker(miner.id)) {
+          this.updateMinerPosition(miner.entity, mine.id, mine.comp.position);
+          this.mineWorkerIds.add(miner.id);
+          assigned = true;
+          break;
+        }
+      }
+
+      if (assigned) continue;
+
+      // Try to join a mine under construction
+      for (const mine of constructionMines) {
+        if (!mine.comp.workerIds.includes(miner.id)) {
+          mine.comp.workerIds.push(miner.id);
+          this.updateMinerPosition(miner.entity, mine.id, mine.comp.position);
+          this.mineWorkerIds.add(miner.id);
+          assigned = true;
+          break;
+        }
+      }
+
+      if (assigned) continue;
+
+      // No mine available - start digging a new one
+      const newMine = this.createMine(tick);
+      if (newMine) {
+        const mineComp = newMine.getComponent<MineComponent>('MINE')!;
+        mineComp.workerIds.push(miner.id);
+        this.updateMinerPosition(miner.entity, newMine.id, mineComp.position);
+        this.mineWorkerIds.add(miner.id);
+
+        // Add to construction mines for other miners this tick
+        constructionMines.push({ id: newMine.id, comp: mineComp });
+
+        this.engine.eventBus.emit('MINE_DIG_STARTED', tick, {
+          sourceEntityId: miner.id,
+          targetEntityId: newMine.id,
+          data: {
+            minerId: miner.id,
+            mineId: newMine.id,
+            position: mineComp.position,
+          },
+        });
+      }
+    }
+  }
+
+  /**
+   * Updates a miner's position to be at/near their assigned mine.
+   */
+  private updateMinerPosition(
+    miner: ReturnType<typeof this.engine.entityManager.get> | null,
+    mineId: string,
+    minePosition: { x: number; y: number }
+  ): void {
+    if (!miner) return;
+
+    let position = miner.getComponent<PositionComponent>('POSITION');
+    if (!position) {
+      // Create position component if it doesn't exist
+      position = new PositionComponent();
+      miner.addComponent(position);
+      this.engine.entityManager.indexComponent(miner.id, 'POSITION');
+    }
+
+    position.setWorkLocation(mineId, minePosition);
+  }
+
+  /**
+   * Processes construction progress on mines under construction.
+   */
+  private processConstruction(tick: Tick): void {
+    const mines = this.engine.entityManager.getByType('MINE');
+
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (!mineComp || mineComp.state !== 'UNDER_CONSTRUCTION') continue;
+
+      // Count workers contributing to construction
+      const workerCount = mineComp.workerIds.length;
+      if (workerCount === 0) continue;
+
+      // Each worker contributes 1 work unit per tick
+      const completed = mineComp.addConstructionProgress(workerCount);
+
+      this.engine.eventBus.emit('MINE_DIG_PROGRESS', tick, {
+        targetEntityId: mine.id,
+        data: {
+          mineId: mine.id,
+          progress: mineComp.constructionProgress,
+          workers: workerCount,
+        },
+      });
+
+      if (completed) {
+        this.engine.eventBus.emit('MINE_COMPLETED', tick, {
+          targetEntityId: mine.id,
+          data: {
+            mineId: mine.id,
+            position: mineComp.position,
+          },
+        });
+      }
+    }
+  }
+
+  /**
+   * Processes resource extraction for all operational mines.
+   */
+  private processExtraction(tick: Tick): void {
+    const mines = this.engine.entityManager.getByType('MINE');
+
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (!mineComp || mineComp.state !== 'OPERATIONAL') continue;
+
+      const workerCount = mineComp.getWorkerCount();
+      if (workerCount === 0) continue;
+
+      // Each worker extracts 10 minerals per tick
+      const totalExtraction = this.config.extractionRate * workerCount;
+      const actualExtracted = mineComp.extractResources(totalExtraction);
+
+      if (actualExtracted > 0) {
+        // Distribute minerals among workers using weighted random selection
+        this.distributeMinerals(mineComp.workerIds, actualExtracted, tick, mine.id);
+      }
+    }
+  }
+
+  /**
+   * Distributes extracted minerals among workers using rarity weights.
+   * Each worker gets 10 minerals, with type determined by weighted random.
+   */
+  private distributeMinerals(
+    workerIds: string[],
+    totalAmount: number,
+    tick: Tick,
+    mineId: string
+  ): void {
+    const amountPerWorker = totalAmount / workerIds.length;
+
+    for (const workerId of workerIds) {
+      const worker = this.engine.entityManager.get(workerId);
+      if (!worker) continue;
+
+      const inventory = worker.getComponent<InventoryComponent>('INVENTORY');
+      if (!inventory) continue;
+
+      // Select mineral type based on rarity weights
+      const mineral = this.selectMineralByWeight();
+
+      inventory.add(mineral, amountPerWorker);
+
+      this.engine.eventBus.emit('MINE_EXTRACTION', tick, {
+        sourceEntityId: workerId,
+        targetEntityId: mineId,
+        data: {
+          mineral,
+          quantity: amountPerWorker,
+          workerId,
+          mineId,
+        },
+      });
+
+      // Special event for gold discovery (for gold standard money creation)
+      if (mineral === 'Gold') {
+        this.engine.eventBus.emit('GOLD_DISCOVERED', tick, {
+          sourceEntityId: workerId,
+          data: {
+            resource: 'Gold',
+            quantity: amountPerWorker,
+            message: 'Struck gold in the mine!',
+          },
+        });
+      }
+    }
+  }
+
+  /**
+   * Selects a mineral type based on rarity weights.
+   * Uses cumulative probability for weighted random selection.
+   */
+  private selectMineralByWeight(): string {
+    const roll = this.engine.random.next();
+    let cumulative = 0;
+
+    for (const [mineral, weight] of Object.entries(MINERAL_WEIGHTS)) {
+      cumulative += weight;
+      if (roll < cumulative) {
+        return mineral;
+      }
+    }
+
+    return 'Copper'; // Fallback to most common
+  }
+
+  /**
+   * Handles depleted mines - collapse and remove.
+   */
+  private handleDepletedMines(tick: Tick): void {
+    const mines = this.engine.entityManager.getByType('MINE');
+
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (!mineComp || mineComp.state !== 'DEPLETED') continue;
+
+      // Clear work locations for all workers in this mine
+      for (const workerId of mineComp.workerIds) {
+        const worker = this.engine.entityManager.get(workerId);
+        if (worker) {
+          const position = worker.getComponent<PositionComponent>('POSITION');
+          if (position) {
+            position.clearWorkLocation();
+          }
+        }
+      }
+
+      this.engine.eventBus.emit('MINE_COLLAPSED', tick, {
+        targetEntityId: mine.id,
+        data: {
+          mineId: mine.id,
+          position: mineComp.position,
+        },
+      });
+
+      // Remove the mine entity
+      this.engine.entityManager.queueRemoval(mine.id);
+    }
+  }
+
+  /**
+   * Creates a new mine entity at a random position.
+   */
+  private createMine(tick: Tick): ReturnType<typeof this.engine.entityManager.create> | null {
+    const mine = this.engine.entityManager.create('MINE', tick);
+
+    // Random position with padding from edges
+    const padding = 200;
+    const x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+    const y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+
+    const mineComponent = new MineComponent(x, y);
+    mine.addComponent(mineComponent);
+    mine.name = `Mine ${mine.id.slice(-6)}`;
+
+    this.engine.entityManager.indexComponent(mine.id, 'MINE');
+
+    return mine;
+  }
+
+  /**
+   * Gets the primary skill for a labor component.
+   * Returns the skill with the highest level.
+   */
+  private getPrimarySkill(labor: LaborComponent): string {
+    let maxSkill = 0;
+    let primary = 'MINING';
+
+    for (const [skill, level] of Object.entries(labor.skills)) {
+      if (level > maxSkill) {
+        maxSkill = level;
+        primary = skill;
+      }
+    }
+
+    return primary;
+  }
+
+  /**
+   * Checks if a worker is assigned to a mine this tick.
+   * Used by FoodSystem to apply 1.5x food consumption for mine workers.
+   *
+   * @param workerId - The ID of the worker to check
+   * @returns true if the worker is mining this tick
+   */
+  isWorkerInMine(workerId: string): boolean {
+    return this.mineWorkerIds.has(workerId);
+  }
+
+  /**
+   * Gets the food consumption multiplier for mine workers.
+   * Mine workers consume 1.5x normal food (15 instead of 10).
+   */
+  getFoodMultiplier(): number {
+    return this.config.foodMultiplier;
+  }
+}

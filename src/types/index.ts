@@ -41,7 +41,8 @@ export type EntityType =
   | 'MANUFACTURED_RESOURCE' // Final products (productive or desired)
   | 'ASSET'             // Buildings and equipment
   | 'ANIMAL'            // Huntable animals that spawn on the map
-  | 'FARM_PLOT';        // Farmable plots with growth cycles
+  | 'FARM_PLOT'         // Farmable plots with growth cycles
+  | 'MINE';             // Mineable locations that must be dug before extraction
 
 /**
  * Life stages for participants in the 10-tick lifespan.
@@ -61,6 +62,20 @@ export type LifeStage = 'CHILD' | 'YOUNG_ADULT' | 'ADULT' | 'OLD';
  * - HARVEST: Tick 3 - crops ready to harvest (yields 100 food)
  */
 export type FarmState = 'EMPTY' | 'PLANTING' | 'GROWING' | 'HARVEST';
+
+/**
+ * Mine construction and operation states.
+ * - UNDER_CONSTRUCTION: Mine is being dug (0-5 progress)
+ * - OPERATIONAL: Mine is ready for extraction (up to 20 workers)
+ * - DEPLETED: Mine has exhausted resources and will collapse
+ */
+export type MineState = 'UNDER_CONSTRUCTION' | 'OPERATIONAL' | 'DEPLETED';
+
+/**
+ * Mineral types available for extraction from mines.
+ * Rarity-weighted distribution: Copper (50%), Iron (30%), Tungsten (15%), Gold (5%)
+ */
+export type MineralType = 'Copper' | 'Iron' | 'Tungsten' | 'Gold';
 
 /**
  * Types of assets in the simulation.
@@ -156,7 +171,14 @@ export type EventType =
 
   // Farming events
   | 'FARM_PLANTED'          // Farm plot was planted
-  | 'FARM_HARVESTED';       // Farm plot was harvested for food
+  | 'FARM_HARVESTED'        // Farm plot was harvested for food
+
+  // Mining events
+  | 'MINE_DIG_STARTED'      // Participant started digging a new mine
+  | 'MINE_DIG_PROGRESS'     // Construction progress on a mine
+  | 'MINE_COMPLETED'        // Mine construction finished
+  | 'MINE_EXTRACTION'       // Resources extracted from mine
+  | 'MINE_COLLAPSED';       // Mine depleted and collapsed
 
 /**
  * Structure of events emitted by the simulation.
@@ -243,7 +265,11 @@ export type ComponentType =
 
   // Animal & Farming components
   | 'ANIMAL'              // Animal properties (food yield, position)
-  | 'FARM_PLOT';          // Farm plot state (planting, growing, harvest)
+  | 'FARM_PLOT'           // Farm plot state (planting, growing, harvest)
+
+  // Mining & Position components
+  | 'MINE'                // Mine state (construction progress, workers, resources)
+  | 'POSITION';           // Entity position on the visual grid
 
 /**
  * Base component data structure.
@@ -625,6 +651,49 @@ export interface FarmPlotComponentData extends ComponentData {
   harvestYield: number;
   /** Position on the visual grid */
   position: { x: number; y: number };
+}
+
+/**
+ * Mine component - tracks mine construction and operation state.
+ * Mines must be dug (5 work-units) before resources can be extracted.
+ * Multiple workers can collaborate on construction (e.g., 5 workers = 1 tick).
+ * Operational mines support up to 20 workers extracting 10 minerals/tick each.
+ * Workers in mines consume 1.5x normal food (15 instead of 10).
+ * Mines collapse when their 10,000 resources are depleted.
+ */
+export interface MineComponentData extends ComponentData {
+  type: 'MINE';
+  /** Current state of the mine */
+  state: MineState;
+  /** Construction progress (0-5 work units to complete) */
+  constructionProgress: number;
+  /** IDs of workers currently inside or working on the mine */
+  workerIds: EntityId[];
+  /** Maximum workers allowed inside (default 20) */
+  maxWorkers: number;
+  /** Resources remaining for extraction */
+  resourcesRemaining: number;
+  /** Maximum resource capacity (default 10,000) */
+  maxResources: number;
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+}
+
+/**
+ * Position component - tracks entity location on the visual grid.
+ * Participants teleport to work locations each tick (instant movement).
+ * - Miners appear at/inside their assigned mine
+ * - Farmers appear near their assigned farm plot
+ * - Others use hash-based positioning as fallback
+ */
+export interface PositionComponentData extends ComponentData {
+  type: 'POSITION';
+  /** Current X coordinate on the grid */
+  x: number;
+  /** Current Y coordinate on the grid */
+  y: number;
+  /** ID of entity this participant is working at (mine, farm plot, etc.) */
+  workLocationId: EntityId | null;
 }
 
 // =============================================================================
