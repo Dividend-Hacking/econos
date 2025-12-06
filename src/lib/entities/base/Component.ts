@@ -1301,7 +1301,8 @@ export class PositionComponent extends Component {
 
   /**
    * Sets the work location for this participant.
-   * Position is set with a slight random offset to spread workers visually.
+   * Workers are positioned in a ring AROUND the work location (not on top)
+   * to ensure the work location sprite remains hoverable.
    *
    * @param entityId - ID of the work location entity (null to clear)
    * @param position - Position of the work location
@@ -1309,10 +1310,12 @@ export class PositionComponent extends Component {
   setWorkLocation(entityId: string | null, position?: { x: number; y: number }): void {
     this.workLocationId = entityId;
     if (position) {
-      // Slight random offset to spread workers around the location
-      const offset = entityId ? 30 : 0;
-      this.x = position.x + (Math.random() - 0.5) * offset;
-      this.y = position.y + (Math.random() - 0.5) * offset;
+      // Place workers in a ring AROUND the work location, not on top of it
+      // This ensures the mine/farm sprite remains hoverable for tooltips
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 40 + Math.random() * 30; // 40-70 pixels from center
+      this.x = position.x + Math.cos(angle) * distance;
+      this.y = position.y + Math.sin(angle) * distance;
     }
   }
 
