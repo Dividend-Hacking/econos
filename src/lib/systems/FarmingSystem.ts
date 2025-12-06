@@ -187,34 +187,42 @@ export class FarmingSystem implements System {
       previousWorkerToFarm.set(workerId, farmId);
     }
 
-    // Assign farmers to existing plots first
-    for (const farmer of availableFarmers) {
-      // Find a plot this farmer can work
-      let assignedPlot: { id: string; comp: FarmPlotComponent; entity: any } | null = null;
+    // Track which farmers get assigned in pass 1 (sticky assignments)
+    const assignedFarmers: Set<string> = new Set();
 
-      // STICKY ASSIGNMENT: First, check if this farmer was working a plot last tick
-      // and that plot is still in progress (not harvested/empty) - keep them there
+    // PASS 1: Sticky assignments only - let ALL farmers reclaim their previous plots first
+    // This prevents early-processed farmers from stealing later farmers' plots
+    for (const farmer of availableFarmers) {
       const previousFarmId = previousWorkerToFarm.get(farmer.id);
       if (previousFarmId) {
         const previousPlot = availablePlots.find(p => p.id === previousFarmId);
-        // Re-assign to previous plot if it's still available and in progress or ready to harvest
+        // Re-assign to previous plot if still in progress or ready to harvest
         if (previousPlot && previousPlot.comp.farmerId === null) {
           if (previousPlot.comp.state === 'PLANTING' ||
               previousPlot.comp.state === 'GROWING' ||
               previousPlot.comp.state === 'HARVEST') {
-            assignedPlot = previousPlot;
+            previousPlot.comp.assignFarmer(farmer.id);
+            this.farmWorkerIds.add(farmer.id);
+            this.workerToFarm.set(farmer.id, previousPlot.id);
+            this.updateFarmerPosition(farmer.entity, previousPlot.id, previousPlot.comp.position);
+            assignedFarmers.add(farmer.id);
           }
         }
       }
+    }
 
-      // If no sticky assignment, prefer any plots in progress (PLANTING or GROWING)
-      if (!assignedPlot) {
-        for (const plot of availablePlots) {
-          if (plot.comp.farmerId === null) {
-            if (plot.comp.state === 'PLANTING' || plot.comp.state === 'GROWING') {
-              assignedPlot = plot;
-              break;
-            }
+    // PASS 2: Fallback assignments for farmers who couldn't get their previous plot
+    for (const farmer of availableFarmers) {
+      if (assignedFarmers.has(farmer.id)) continue; // Already assigned in pass 1
+
+      let assignedPlot: { id: string; comp: FarmPlotComponent; entity: any } | null = null;
+
+      // Prefer any plots in progress (PLANTING or GROWING)
+      for (const plot of availablePlots) {
+        if (plot.comp.farmerId === null) {
+          if (plot.comp.state === 'PLANTING' || plot.comp.state === 'GROWING') {
+            assignedPlot = plot;
+            break;
           }
         }
       }
@@ -232,7 +240,6 @@ export class FarmingSystem implements System {
       }
 
       if (assignedPlot) {
-        // Assign this farmer to the plot
         assignedPlot.comp.assignFarmer(farmer.id);
         this.farmWorkerIds.add(farmer.id);
         this.workerToFarm.set(farmer.id, assignedPlot.id);
