@@ -710,17 +710,21 @@ export class SimulationEngine {
     // Each operational shelter can house 20 people
     const shelterCapacity = sheltersOperational * 20;
 
-    // Gini coefficient calculation
+    // Gini coefficient calculation using O(n log n) formula instead of O(n²)
+    // Formula: G = (2 * Σ(i * x_i) / (n * Σx_i)) - (n + 1) / n
+    // where x_i are sorted wealth values and i is 1-indexed rank
     wealths.sort((a, b) => a - b);
     let gini = 0;
     if (wealths.length > 0 && totalWealth > 0) {
-      let sumOfDifferences = 0;
-      for (let i = 0; i < wealths.length; i++) {
-        for (let j = 0; j < wealths.length; j++) {
-          sumOfDifferences += Math.abs(wealths[i] - wealths[j]);
-        }
+      const n = wealths.length;
+      let weightedSum = 0;
+      for (let i = 0; i < n; i++) {
+        // i+1 because formula uses 1-indexed ranks
+        weightedSum += (i + 1) * wealths[i];
       }
-      gini = sumOfDifferences / (2 * wealths.length * wealths.length * (totalWealth / wealths.length || 1));
+      gini = (2 * weightedSum) / (n * totalWealth) - (n + 1) / n;
+      // Clamp to [0, 1] range
+      gini = Math.min(1, Math.max(0, gini));
     }
 
     // Government metrics
@@ -819,7 +823,7 @@ export class SimulationEngine {
       priceIndex: 100,
 
       // Wealth distribution
-      giniCoefficient: Math.min(1, Math.max(0, gini)),
+      giniCoefficient: gini,
       averageWealth: population > 0 ? totalWealth / population : 0,
       medianWealth: wealths.length > 0 ? wealths[Math.floor(wealths.length / 2)] : 0,
 
