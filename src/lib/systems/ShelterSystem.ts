@@ -439,11 +439,122 @@ export class ShelterSystem implements System {
   }
 
   /**
+   * Pools resources from multiple participants to enable shelter construction.
+   * Participants willingly donate Stone and Iron to a collector who will build.
+   * This is a survival mechanism - shelters protect everyone, so sharing makes sense.
+   *
+   * @param tick - Current simulation tick for event emission
+   * @returns The collector participant's ID if pooling succeeded, null otherwise
+   */
+  private poolResourcesForShelter(tick: Tick): string | null {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+    const shelters = this.engine.entityManager.getByType('SHELTER');
+
+    // Calculate total resources and find a potential collector (first productive participant not building)
+    let totalStone = 0;
+    let totalIron = 0;
+    let collector: { id: string; inventory: InventoryComponent } | null = null;
+
+    for (const participant of participants) {
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+      if (!lifespan || !lifespan.isProductive()) continue;
+
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+      if (!inventory) continue;
+
+      totalStone += inventory.getQuantity('Stone');
+      totalIron += inventory.getQuantity('Iron');
+
+      // First productive participant not already building becomes collector
+      if (!collector) {
+        let isBuilding = false;
+        for (const s of shelters) {
+          const comp = s.getComponent<ShelterComponent>('SHELTER');
+          if (comp && comp.builderId === participant.id) {
+            isBuilding = true;
+            break;
+          }
+        }
+        if (!isBuilding) {
+          collector = { id: participant.id, inventory };
+        }
+      }
+    }
+
+    // Not enough total resources across all participants
+    if (totalStone < this.config.stoneCost || totalIron < this.config.ironCost) {
+      return null;
+    }
+
+    if (!collector) return null;
+
+    // Check if collector already has enough (no pooling needed)
+    const collectorStone = collector.inventory.getQuantity('Stone');
+    const collectorIron = collector.inventory.getQuantity('Iron');
+    if (collectorStone >= this.config.stoneCost && collectorIron >= this.config.ironCost) {
+      return collector.id; // Ready to build without pooling
+    }
+
+    // Collect donations from other participants
+    let stoneNeeded = this.config.stoneCost - collectorStone;
+    let ironNeeded = this.config.ironCost - collectorIron;
+
+    for (const participant of participants) {
+      if (participant.id === collector.id) continue;
+      if (stoneNeeded <= 0 && ironNeeded <= 0) break;
+
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+      if (!inventory) continue;
+
+      // Donate Stone
+      if (stoneNeeded > 0) {
+        const available = inventory.getQuantity('Stone');
+        const donate = Math.min(available, stoneNeeded);
+        if (donate > 0) {
+          inventory.remove('Stone', donate);
+          collector.inventory.add('Stone', donate);
+          stoneNeeded -= donate;
+
+          this.engine.eventBus.emit('RESOURCE_DONATED', tick, {
+            sourceEntityId: participant.id,
+            targetEntityId: collector.id,
+            data: { resource: 'Stone', amount: donate, purpose: 'shelter' },
+          });
+        }
+      }
+
+      // Donate Iron
+      if (ironNeeded > 0) {
+        const available = inventory.getQuantity('Iron');
+        const donate = Math.min(available, ironNeeded);
+        if (donate > 0) {
+          inventory.remove('Iron', donate);
+          collector.inventory.add('Iron', donate);
+          ironNeeded -= donate;
+
+          this.engine.eventBus.emit('RESOURCE_DONATED', tick, {
+            sourceEntityId: participant.id,
+            targetEntityId: collector.id,
+            data: { resource: 'Iron', amount: donate, purpose: 'shelter' },
+          });
+        }
+      }
+    }
+
+    // Check if collection succeeded
+    if (stoneNeeded <= 0 && ironNeeded <= 0) {
+      return collector.id;
+    }
+
+    return null;
+  }
+
+  /**
    * Starts new shelter construction proactively when population needs protection.
    * Only starts construction - completion happens in progressConstruction().
    * Shelters are started when:
    * - Population exceeds current operational shelter capacity
-   * - Someone has enough resources (50 Stone + 25 Iron) and isn't already building
+   * - Someone has enough resources (50 Stone + 25 Iron) OR resources can be pooled
    * - Not too many shelters already under construction (max 2)
    */
   private processShelterConstruction(tick: Tick): void {
@@ -473,7 +584,7 @@ export class ShelterSystem implements System {
     if (capacityNeeded < 1) return;
     if (sheltersUnderConstruction >= 2) return; // Limit concurrent construction
 
-    // Find a participant with enough resources to build who isn't already building
+    // First, try to find a participant with enough resources individually
     for (const participant of participants) {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
       if (!lifespan || !lifespan.isProductive()) continue;
@@ -512,6 +623,30 @@ export class ShelterSystem implements System {
 
         // Only start one shelter per tick to spread construction
         return;
+      }
+    }
+
+    // No individual has enough - try pooling resources from multiple participants
+    // This is a survival mechanism: shelters protect everyone, so sharing makes sense
+    const collectorId = this.poolResourcesForShelter(tick);
+    if (collectorId) {
+      const collector = this.engine.entityManager.get(collectorId);
+      if (collector) {
+        const inventory = collector.getComponent<InventoryComponent>('INVENTORY');
+        const position = collector.getComponent<PositionComponent>('POSITION');
+
+        if (inventory) {
+          // Consume resources and start construction
+          inventory.remove('Stone', this.config.stoneCost);
+          inventory.remove('Iron', this.config.ironCost);
+
+          const builderPos = position ? { x: position.x, y: position.y } : {
+            x: this.engine.random.nextInt(200, this.config.gridSize - 200),
+            y: this.engine.random.nextInt(200, this.config.gridSize - 200),
+          };
+
+          this.startShelterConstruction(tick, builderPos, collectorId);
+        }
       }
     }
   }
