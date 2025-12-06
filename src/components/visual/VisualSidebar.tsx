@@ -254,6 +254,23 @@ export const VisualSidebar = memo(function VisualSidebar({
                 {metrics.shelterCapacity}/{metrics.population}
               </span>
             </div>
+
+            {/* Enemy metrics */}
+            <GlassDivider className="my-2" />
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Enemies</span>
+              <span className={`font-mono ${metrics.enemyCount > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                {metrics.enemyCount}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Deaths (Enemy)</span>
+              <span className={`font-mono ${metrics.deathsByEnemies > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                {metrics.deathsByEnemies}
+              </span>
+            </div>
           </div>
         ) : (
           <div className="text-xs text-white/30 text-center py-2">

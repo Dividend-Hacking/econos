@@ -146,6 +146,9 @@ export class SimulationEngine {
   /** Last tick when metrics were calculated */
   private lastMetricsTick: Tick = -1;
 
+  /** Cumulative count of participants killed by enemies (tracked via events) */
+  private deathsByEnemies: number = 0;
+
   /**
    * Creates a new SimulationEngine.
    *
@@ -208,6 +211,11 @@ export class SimulationEngine {
         system.initialize(this);
       }
     }
+
+    // Track enemy kills for cumulative death metrics
+    this.eventBus.on('ENEMY_ATTACK', () => {
+      this.deathsByEnemies++;
+    });
 
     console.log(
       `[SimulationEngine] Initialized with ${this.entityManager.count()} entities`
@@ -826,6 +834,10 @@ export class SimulationEngine {
       sheltersUnderConstruction,
       sheltersOperational,
       shelterCapacity,
+
+      // Enemy metrics
+      enemyCount: this.entityManager.getByType('ENEMY').length,
+      deathsByEnemies: this.deathsByEnemies,
     };
   }
 

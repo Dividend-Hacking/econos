@@ -1100,6 +1100,12 @@ export interface SimulationMetrics {
   sheltersOperational: number;
   /** Total shelter capacity (operational shelters * 20) */
   shelterCapacity: number;
+
+  // Enemy metrics
+  /** Current number of enemies on the map */
+  enemyCount: number;
+  /** Total participants killed by enemies (cumulative since simulation start) */
+  deathsByEnemies: number;
 }
 
 /**
