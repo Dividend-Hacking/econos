@@ -34,7 +34,8 @@ import type {
 } from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
-import { useSimulationStore, selectRecentlyTradedParticipants } from '@/lib/state/SimulationStore';
+import { useSimulationStore } from '@/lib/state/SimulationStore';
+import { useShallow } from 'zustand/react/shallow';
 
 /**
  * Props for the EntityRenderer component.
@@ -199,8 +200,33 @@ export const EntityRenderer = memo(function EntityRenderer({
   // Track mouse position for tooltip positioning
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
-  // Get recently traded participants for visual indicators
-  const recentlyTradedParticipants = useSimulationStore(selectRecentlyTradedParticipants);
+  // Get recent events and current tick for trade indicators
+  // Using useShallow to prevent unnecessary re-renders when unrelated state changes
+  const { recentEvents, currentTick } = useSimulationStore(
+    useShallow((state) => ({
+      recentEvents: state.recentEvents,
+      currentTick: state.state?.tick ?? 0,
+    }))
+  );
+
+  // Compute recently traded participants from events
+  // Memoized to avoid recalculating on every render
+  const recentlyTradedParticipants = useMemo(() => {
+    const tradeMap: Record<string, { tick: number; type: 'buy' | 'sell' }> = {};
+
+    for (const event of recentEvents) {
+      if (event.type === 'FOOD_TRADE' && currentTick - event.tick <= 3) {
+        if (event.sourceEntityId) {
+          tradeMap[event.sourceEntityId] = { tick: event.tick, type: 'sell' };
+        }
+        if (event.targetEntityId) {
+          tradeMap[event.targetEntityId] = { tick: event.tick, type: 'buy' };
+        }
+      }
+    }
+
+    return tradeMap;
+  }, [recentEvents, currentTick]);
 
   /**
    * Calculate positions and visual properties for all entities.
@@ -211,8 +237,8 @@ export const EntityRenderer = memo(function EntityRenderer({
   const entityPositions = useMemo(() => {
     return entities.map((entity) => {
       const mineInfo = getMineInfo(entity);
-      // Check if this participant recently traded food
-      const tradeInfo = recentlyTradedParticipants.get(entity.id);
+      // Check if this participant recently traded food (using object property access)
+      const tradeInfo = recentlyTradedParticipants[entity.id];
       return {
         entity,
         position: getEntityPositionFromEntity(entity, gridSize),
