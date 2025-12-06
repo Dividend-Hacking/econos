@@ -36,6 +36,17 @@ import {
   LaborComponent,
   NeedsComponent,
 } from '@/lib/entities/base/Component';
+import {
+  PopulationSystem,
+  LaborSystem,
+  ProductionSystem,
+  ConsumptionSystem,
+  MarketSystem,
+  BankingSystem,
+  MonetarySystem,
+  FiscalSystem,
+  DecaySystem,
+} from '@/lib/systems';
 
 /**
  * Base interface for simulation systems.
@@ -150,6 +161,17 @@ export class SimulationEngine {
     // Create initial resources and assets
     this.createInitialResources();
     this.createInitialAssets();
+
+    // Register all systems (they'll be initialized in the loop below)
+    this.registerSystem(new PopulationSystem());
+    this.registerSystem(new LaborSystem());
+    this.registerSystem(new ProductionSystem());
+    this.registerSystem(new ConsumptionSystem());
+    this.registerSystem(new MarketSystem());
+    this.registerSystem(new BankingSystem());
+    this.registerSystem(new MonetarySystem());
+    this.registerSystem(new FiscalSystem());
+    this.registerSystem(new DecaySystem());
 
     // Initialize all registered systems
     for (const system of this.systems) {
