@@ -802,9 +802,10 @@ export class ShelterSystem implements System {
       offsetX = (dx / dist) * 80; // 80px offset away from existing shelter
       offsetY = (dy / dist) * 80;
     } else {
-      // No nearby shelter - use random offset
-      offsetX = this.engine.random.nextInt(-50, 50);
-      offsetY = this.engine.random.nextInt(-50, 50);
+      // No nearby shelter - place directly at work location (no offset)
+      // Position is already optimal (farm, mine, or existing shelter)
+      offsetX = 0;
+      offsetY = 0;
     }
 
     const x = nearPosition.x + offsetX;
