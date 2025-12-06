@@ -1097,6 +1097,21 @@ export interface SimulationMetrics {
   totalStone: number;
   /** Total Iron across all participant inventories */
   totalIron: number;
+  /** Total Copper across all participant inventories */
+  totalCopper: number;
+  /** Total Gold across all participant inventories */
+  totalGold: number;
+  /** Total Tungsten across all participant inventories */
+  totalTungsten: number;
+
+  // Crafted asset counts
+  /** Total MiningAssets across all participant inventories */
+  totalMiningAssets: number;
+  /** Total FarmingAssets across all participant inventories */
+  totalFarmingAssets: number;
+  /** Total WeaponAssets across all participant inventories */
+  totalWeaponAssets: number;
+
   /** Number of shelters currently under construction (progress < 3) */
   sheltersUnderConstruction: number;
   /** Number of operational shelters (progress >= 3) */

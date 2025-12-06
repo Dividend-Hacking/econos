@@ -671,6 +671,12 @@ export class SimulationEngine {
     let totalFood = 0;
     let totalStone = 0;
     let totalIron = 0;
+    let totalCopper = 0;
+    let totalGold = 0;
+    let totalTungsten = 0;
+    let totalMiningAssets = 0;
+    let totalFarmingAssets = 0;
+    let totalWeaponAssets = 0;
     let starvingCount = 0;
     const wealths: number[] = [];
 
@@ -688,6 +694,13 @@ export class SimulationEngine {
         // Track building resources for shelter construction monitoring
         totalStone += inventory.getQuantity('Stone');
         totalIron += inventory.getQuantity('Iron');
+        totalCopper += inventory.getQuantity('Copper');
+        totalGold += inventory.getQuantity('Gold');
+        totalTungsten += inventory.getQuantity('Tungsten');
+        // Track crafted assets
+        totalMiningAssets += inventory.getQuantity('MiningAsset');
+        totalFarmingAssets += inventory.getQuantity('FarmingAsset');
+        totalWeaponAssets += inventory.getQuantity('WeaponAsset');
       }
       // Count as starving if nutrition is below 20 (matches NeedsComponent.isStarving())
       if (needs && needs.nutrition < 20) {
@@ -837,6 +850,15 @@ export class SimulationEngine {
       // Resource metrics (for shelter construction monitoring)
       totalStone,
       totalIron,
+      totalCopper,
+      totalGold,
+      totalTungsten,
+
+      // Crafted asset counts
+      totalMiningAssets,
+      totalFarmingAssets,
+      totalWeaponAssets,
+
       sheltersUnderConstruction,
       sheltersOperational,
       shelterCapacity,

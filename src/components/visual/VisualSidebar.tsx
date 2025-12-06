@@ -239,6 +239,54 @@ export const VisualSidebar = memo(function VisualSidebar({
             </div>
 
             <div className="flex justify-between text-xs">
+              <span className="text-white/50">Copper</span>
+              <span className="text-orange-300 font-mono">
+                {metrics.totalCopper}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Gold</span>
+              <span className="text-yellow-400 font-mono">
+                {metrics.totalGold}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Tungsten</span>
+              <span className="text-slate-300 font-mono">
+                {metrics.totalTungsten}
+              </span>
+            </div>
+
+            {/* Crafted Assets */}
+            <GlassDivider className="my-2" />
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Mining Assets</span>
+              <span className="text-blue-400 font-mono">
+                {metrics.totalMiningAssets}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Farming Assets</span>
+              <span className="text-green-400 font-mono">
+                {metrics.totalFarmingAssets}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Weapons</span>
+              <span className="text-red-400 font-mono">
+                {metrics.totalWeaponAssets}
+              </span>
+            </div>
+
+            {/* Shelter metrics */}
+            <GlassDivider className="my-2" />
+
+            <div className="flex justify-between text-xs">
               <span className="text-white/50">Shelters</span>
               <span className="text-cyan-400 font-mono">
                 {metrics.sheltersOperational}
