@@ -51,13 +51,15 @@ export class ReproductionSystem implements System {
 
   /**
    * High reproduction chance when well-fed (50+ food).
+   * Ultra aggressive: 95% chance per tick when food is plentiful.
    */
-  private highReproductionChance = 0.3;
+  private highReproductionChance = 0.95;
 
   /**
    * Lower reproduction chance when adequately fed (30-49 food).
+   * Aggressive: 50% chance per tick when food is adequate.
    */
-  private lowReproductionChance = 0.15;
+  private lowReproductionChance = 0.5;
 
   /**
    * Initializes the system with engine references.
