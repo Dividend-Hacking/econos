@@ -33,6 +33,7 @@ import type {
   PositionComponentData,
   EnemyComponentData,
   DroppedItemComponentData,
+  ShelterComponentData,
 } from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
@@ -197,6 +198,14 @@ function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number)
     const droppedComp = entity.components['DROPPED_ITEM'] as DroppedItemComponentData | undefined;
     if (droppedComp?.position) {
       return droppedComp.position;
+    }
+  }
+
+  // Shelters have position in their component
+  if (entity.type === 'SHELTER') {
+    const shelterComp = entity.components['SHELTER'] as ShelterComponentData | undefined;
+    if (shelterComp?.position) {
+      return shelterComp.position;
     }
   }
 
