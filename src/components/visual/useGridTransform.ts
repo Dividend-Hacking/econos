@@ -68,6 +68,13 @@ export function useGridTransform({
   // Track the last mouse position during drag
   const lastPosition = useRef({ x: 0, y: 0 });
 
+  // Safe viewport values with defaults (handles undefined during store hydration)
+  const safeViewport = {
+    x: viewport?.x ?? 0,
+    y: viewport?.y ?? 0,
+    scale: viewport?.scale ?? 1,
+  };
+
   /**
    * Handle mouse down - start panning.
    */
@@ -100,11 +107,11 @@ export function useGridTransform({
 
       // Update viewport with new pan offset
       onViewportChange({
-        x: viewport.x + deltaX,
-        y: viewport.y + deltaY,
+        x: safeViewport.x + deltaX,
+        y: safeViewport.y + deltaY,
       });
     },
-    [enabled, viewport.x, viewport.y, onViewportChange]
+    [enabled, safeViewport.x, safeViewport.y, onViewportChange]
   );
 
   /**
@@ -132,15 +139,15 @@ export function useGridTransform({
 
       // Calculate new scale
       const delta = -e.deltaY * zoomSpeed;
-      const newScale = Math.min(maxScale, Math.max(minScale, viewport.scale * (1 + delta)));
+      const newScale = Math.min(maxScale, Math.max(minScale, safeViewport.scale * (1 + delta)));
 
       // Calculate the scale ratio
-      const scaleRatio = newScale / viewport.scale;
+      const scaleRatio = newScale / safeViewport.scale;
 
       // Calculate new position to zoom toward cursor
       // This keeps the point under the cursor stationary
-      const newX = cursorX - (cursorX - viewport.x) * scaleRatio;
-      const newY = cursorY - (cursorY - viewport.y) * scaleRatio;
+      const newX = cursorX - (cursorX - safeViewport.x) * scaleRatio;
+      const newY = cursorY - (cursorY - safeViewport.y) * scaleRatio;
 
       onViewportChange({
         x: newX,
@@ -148,7 +155,7 @@ export function useGridTransform({
         scale: newScale,
       });
     },
-    [enabled, viewport, onViewportChange, minScale, maxScale, zoomSpeed]
+    [enabled, safeViewport, onViewportChange, minScale, maxScale, zoomSpeed]
   );
 
   /**
@@ -191,7 +198,7 @@ export function useGridTransform({
    * Uses translate3d for GPU acceleration.
    */
   const transformStyle: React.CSSProperties = {
-    transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
+    transform: `translate3d(${safeViewport.x}px, ${safeViewport.y}px, 0) scale(${safeViewport.scale})`,
     transformOrigin: '0 0',
     willChange: 'transform',
   };
