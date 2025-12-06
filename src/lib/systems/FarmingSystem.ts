@@ -274,15 +274,41 @@ export class FarmingSystem implements System {
   }
 
   /**
-   * Creates a new farm plot at a random position.
+   * Creates a new farm plot, clustered near existing farms if possible.
+   * First farm is placed randomly; subsequent farms cluster within ~100px of existing ones.
    */
   private createFarm(tick: Tick): ReturnType<typeof this.engine.entityManager.create> | null {
     const farm = this.engine.entityManager.create('FARM_PLOT', tick);
-
-    // Random position with padding from edges
     const padding = 200;
-    const x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
-    const y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+
+    let x: number, y: number;
+
+    // Try to place near an existing farm to form clusters
+    const existingFarms = this.engine.entityManager.getByType('FARM_PLOT');
+    if (existingFarms.length > 0) {
+      // Pick a random existing farm to cluster near
+      const targetFarm = this.engine.random.pick(existingFarms);
+      const targetComp = targetFarm?.getComponent<FarmPlotComponent>('FARM_PLOT');
+
+      if (targetComp) {
+        // Place within ~100 pixels of the target farm
+        const offset = 100;
+        x = targetComp.position.x + this.engine.random.nextInt(-offset, offset);
+        y = targetComp.position.y + this.engine.random.nextInt(-offset, offset);
+
+        // Clamp to grid bounds
+        x = Math.max(padding, Math.min(this.config.gridSize - padding, x));
+        y = Math.max(padding, Math.min(this.config.gridSize - padding, y));
+      } else {
+        // Fallback to random position
+        x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+        y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+      }
+    } else {
+      // First farm - random position
+      x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+      y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+    }
 
     const farmComponent = new FarmPlotComponent(x, y);
     farm.addComponent(farmComponent);
