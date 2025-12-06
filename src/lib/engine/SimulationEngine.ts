@@ -43,6 +43,7 @@ import {
   FarmPlotComponent,
   AnimalComponent,
   PositionComponent,
+  ShelterComponent,
 } from '@/lib/entities/base/Component';
 import {
   EnemySystem,
@@ -657,10 +658,12 @@ export class SimulationEngine {
     // In gold standard, everyone works - no traditional employment
     const employed = population; // Everyone is "employed" (self-employed)
 
-    // Wealth, gold, and food metrics
+    // Wealth, gold, food, and resource metrics
     let totalWealth = 0;
     let totalGoldInCirculation = 0;
     let totalFood = 0;
+    let totalStone = 0;
+    let totalIron = 0;
     let starvingCount = 0;
     const wealths: number[] = [];
 
@@ -675,12 +678,32 @@ export class SimulationEngine {
       if (inventory) {
         totalGoldInCirculation += inventory.getQuantity('Gold');
         totalFood += inventory.getQuantity('food');
+        // Track building resources for shelter construction monitoring
+        totalStone += inventory.getQuantity('Stone');
+        totalIron += inventory.getQuantity('Iron');
       }
       // Count as starving if nutrition is below 20 (matches NeedsComponent.isStarving())
       if (needs && needs.nutrition < 20) {
         starvingCount++;
       }
     }
+
+    // Shelter metrics - count operational vs under construction
+    const shelters = this.entityManager.getByType('SHELTER');
+    let sheltersUnderConstruction = 0;
+    let sheltersOperational = 0;
+    for (const shelter of shelters) {
+      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
+      if (shelterComp) {
+        if (shelterComp.isOperational()) {
+          sheltersOperational++;
+        } else {
+          sheltersUnderConstruction++;
+        }
+      }
+    }
+    // Each operational shelter can house 20 people
+    const shelterCapacity = sheltersOperational * 20;
 
     // Gini coefficient calculation
     wealths.sort((a, b) => a - b);
@@ -799,6 +822,13 @@ export class SimulationEngine {
       totalFood,
       avgFoodPerPerson: population > 0 ? totalFood / population : 0,
       starvingCount,
+
+      // Resource metrics (for shelter construction monitoring)
+      totalStone,
+      totalIron,
+      sheltersUnderConstruction,
+      sheltersOperational,
+      shelterCapacity,
     };
   }
 

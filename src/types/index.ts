@@ -44,7 +44,8 @@ export type EntityType =
   | 'FARM_PLOT'         // Farmable plots with growth cycles
   | 'MINE'              // Mineable locations that must be dug before extraction
   | 'ENEMY'             // Hostile entities that attack participants
-  | 'SHELTER';          // Protective structures that house participants
+  | 'SHELTER'           // Protective structures that house participants
+  | 'DROPPED_ITEM';     // Items dropped on death for others to pick up
 
 /**
  * Life stages for participants in the 10-tick lifespan.
@@ -190,7 +191,12 @@ export type EventType =
   // Shelter events
   | 'SHELTER_BUILT'         // New shelter constructed
   | 'PARTICIPANT_SHELTERED' // Participant entered shelter
-  | 'PARTICIPANT_LEFT_SHELTER'; // Participant left shelter
+  | 'PARTICIPANT_LEFT_SHELTER' // Participant left shelter
+
+  // Asset crafting events
+  | 'ASSET_CRAFTED'         // Asset crafted inside shelter
+  | 'ITEM_DROPPED'          // Item dropped on death
+  | 'ITEM_PICKED_UP';       // Dropped item picked up
 
 /**
  * Structure of events emitted by the simulation.
@@ -285,7 +291,8 @@ export type ComponentType =
 
   // Enemy & Shelter components
   | 'ENEMY'               // Enemy properties (position, target)
-  | 'SHELTER';            // Shelter properties (capacity, occupants)
+  | 'SHELTER'             // Shelter properties (capacity, occupants)
+  | 'DROPPED_ITEM';       // Dropped item (position, item type, quantity)
 
 /**
  * Base component data structure.
@@ -745,6 +752,22 @@ export interface ShelterComponentData extends ComponentData {
   protectionRadius: number;
 }
 
+/**
+ * Dropped item component - items dropped on death for others to pick up.
+ * Assets drop at death location and can be picked up by nearby participants.
+ */
+export interface DroppedItemComponentData extends ComponentData {
+  type: 'DROPPED_ITEM';
+  /** Position on the visual grid where item was dropped */
+  position: { x: number; y: number };
+  /** Type of asset dropped (MiningAsset, FarmingAsset, WeaponAsset) */
+  itemType: string;
+  /** Quantity of items dropped */
+  quantity: number;
+  /** Tick when the item was dropped */
+  droppedAt: Tick;
+}
+
 // =============================================================================
 // CONFIGURATION TYPES
 // =============================================================================
@@ -1065,6 +1088,18 @@ export interface SimulationMetrics {
   avgFoodPerPerson: number;
   /** Number of participants currently starving (nutrition < 20) */
   starvingCount: number;
+
+  // Resource metrics (for shelter construction monitoring)
+  /** Total Stone across all participant inventories */
+  totalStone: number;
+  /** Total Iron across all participant inventories */
+  totalIron: number;
+  /** Number of shelters currently under construction (progress < 3) */
+  sheltersUnderConstruction: number;
+  /** Number of operational shelters (progress >= 3) */
+  sheltersOperational: number;
+  /** Total shelter capacity (operational shelters * 20) */
+  shelterCapacity: number;
 }
 
 /**

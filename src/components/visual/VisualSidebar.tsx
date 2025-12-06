@@ -220,6 +220,40 @@ export const VisualSidebar = memo(function VisualSidebar({
                 {metrics.starvingCount}
               </span>
             </div>
+
+            {/* Resource metrics for shelter construction monitoring */}
+            <GlassDivider className="my-2" />
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Stone</span>
+              <span className={`font-mono ${metrics.totalStone >= 50 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {metrics.totalStone}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Iron</span>
+              <span className={`font-mono ${metrics.totalIron >= 25 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {metrics.totalIron}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Shelters</span>
+              <span className="text-cyan-400 font-mono">
+                {metrics.sheltersOperational}
+                {metrics.sheltersUnderConstruction > 0 && (
+                  <span className="text-amber-400"> (+{metrics.sheltersUnderConstruction})</span>
+                )}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Shelter Cap</span>
+              <span className={`font-mono ${metrics.shelterCapacity >= metrics.population ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {metrics.shelterCapacity}/{metrics.population}
+              </span>
+            </div>
           </div>
         ) : (
           <div className="text-xs text-white/30 text-center py-2">
