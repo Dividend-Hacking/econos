@@ -1,22 +1,30 @@
 /**
- * BankingSystem - Deposits, Loans, and Interest
+ * BankingSystem - Gold Standard Banking
  *
- * This system manages the commercial banking sector:
- * - Accept deposits from participants
- * - Make loans to participants
- * - Pay interest on deposits
- * - Collect interest on loans
+ * In this gold-standard economy, banks serve as:
+ * - Gold → Money converters ($100 per ounce of gold)
+ * - Deposit holders for participant savings
+ * - Loan issuers (creating credit money)
  *
- * Key mechanic: Fractional reserve banking
- * - Banks can lend up to (1 - reserveRatio) of deposits
- * - Lending creates new money in the economy
+ * CRITICAL: Gold conversion is the PRIMARY way money enters the economy.
+ * Participants find gold while mining → deposit at bank → receive $100.
+ *
+ * Key mechanics:
+ * - Gold deposits create $100 per unit (money creation)
+ * - Fractional reserve lending (secondary money creation)
  * - Loan repayment destroys money
  */
 
 import type { Tick } from '@/types';
 import type { System, SimulationEngine } from '@/lib/engine/SimulationEngine';
 import { SYSTEM_PRIORITIES } from './index';
-import { WalletComponent } from '@/lib/entities/base/Component';
+import { WalletComponent, InventoryComponent } from '@/lib/entities/base/Component';
+
+/**
+ * Gold to money conversion rate.
+ * This is the foundation of the gold standard.
+ */
+const GOLD_TO_MONEY_RATE = 100;
 
 export class BankingSystem implements System {
   readonly name = 'BankingSystem';
@@ -40,8 +48,14 @@ export class BankingSystem implements System {
     this.engine = engine;
   }
 
+  /** Total gold held by the banking system */
+  private goldReserves: number = 0;
+
   update(tick: Tick): void {
-    // Process deposits (participants with excess cash)
+    // FIRST: Convert gold to money (PRIMARY money creation)
+    this.processGoldDeposits(tick);
+
+    // Process cash deposits (participants with excess cash)
     this.processDeposits(tick);
 
     // Process interest payments
@@ -52,6 +66,59 @@ export class BankingSystem implements System {
 
     // Process loan repayments
     this.processLoanRepayments(tick);
+  }
+
+  /**
+   * Converts gold to money for participants.
+   * This is the PRIMARY way money enters the economy.
+   * Participants with gold can exchange it for $100 per ounce.
+   */
+  private processGoldDeposits(tick: Tick): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+
+    for (const participant of participants) {
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+      const wallet = participant.getComponent<WalletComponent>('WALLET');
+
+      if (!inventory || !wallet) continue;
+
+      // Check if participant has gold
+      const goldAmount = inventory.getQuantity('Gold');
+      if (goldAmount < 1) continue;
+
+      // Convert all gold to money
+      const goldToConvert = Math.floor(goldAmount); // Whole units only
+      if (goldToConvert < 1) continue;
+
+      // Remove gold from participant
+      inventory.remove('Gold', goldToConvert);
+
+      // Add gold to bank reserves
+      this.goldReserves += goldToConvert;
+
+      // Give participant money
+      const moneyAmount = goldToConvert * GOLD_TO_MONEY_RATE;
+      wallet.deposit(moneyAmount);
+
+      // Emit events
+      this.engine.eventBus.emit('GOLD_EXCHANGED', tick, {
+        sourceEntityId: participant.id,
+        data: {
+          goldAmount: goldToConvert,
+          moneyReceived: moneyAmount,
+          rate: GOLD_TO_MONEY_RATE,
+        },
+      });
+
+      // This is money CREATION - gold standard style
+      this.engine.eventBus.emit('MONEY_CREATED', tick, {
+        data: {
+          amount: moneyAmount,
+          source: 'GOLD_DEPOSIT',
+          goldBacking: goldToConvert,
+        },
+      });
+    }
   }
 
   /**
@@ -210,5 +277,12 @@ export class BankingSystem implements System {
   getLoanToDepositRatio(): number {
     if (this.totalDeposits === 0) return 0;
     return this.totalLoans / this.totalDeposits;
+  }
+
+  /**
+   * Gets total gold reserves held by the banking system.
+   */
+  getGoldReserves(): number {
+    return this.goldReserves;
   }
 }

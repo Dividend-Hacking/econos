@@ -35,10 +35,15 @@ import {
   LifespanComponent,
   LaborComponent,
   NeedsComponent,
+  LevelComponent,
+  OwnershipComponent,
+  OperationalComponent,
+  AssetTypeComponent,
 } from '@/lib/entities/base/Component';
 import {
   PopulationSystem,
   LaborSystem,
+  AssetSystem,
   ProductionSystem,
   ConsumptionSystem,
   MarketSystem,
@@ -165,6 +170,7 @@ export class SimulationEngine {
     // Register all systems (they'll be initialized in the loop below)
     this.registerSystem(new PopulationSystem());
     this.registerSystem(new LaborSystem());
+    this.registerSystem(new AssetSystem());
     this.registerSystem(new ProductionSystem());
     this.registerSystem(new ConsumptionSystem());
     this.registerSystem(new MarketSystem());
@@ -526,28 +532,52 @@ export class SimulationEngine {
 
   /**
    * Creates initial assets based on config.
+   * Assets now have proper Level, Ownership, and Operational components.
    */
   private createInitialAssets(): void {
+    // Get participant IDs for random ownership assignment
+    const participants = this.entityManager.getByType('PARTICIPANT');
+    if (participants.length === 0) return;
+
     // Create some starting assets for the economy
     const assetConfigs = [
-      ...this.config.assets.mining.map((a) => ({ ...a, type: 'MINING' as const })),
-      ...this.config.assets.farming.map((a) => ({ ...a, type: 'FARMING' as const })),
-      ...this.config.assets.industrial.map((a) => ({ ...a, type: 'INDUSTRIAL' as const })),
+      ...this.config.assets.mining.map((a) => ({ ...a, assetType: 'MINING' as const })),
+      ...this.config.assets.farming.map((a) => ({ ...a, assetType: 'FARMING' as const })),
+      ...this.config.assets.industrial.map((a) => ({ ...a, assetType: 'INDUSTRIAL' as const })),
     ];
 
     // Create a few of each type
     for (const assetConfig of assetConfigs) {
+      // Create 1 asset per 50 participants, minimum 1
       const count = Math.max(1, Math.floor(this.config.population.initialCount / 50));
 
       for (let i = 0; i < count; i++) {
         const asset = this.entityManager.create('ASSET', 0);
         asset.name = `${assetConfig.name} ${i + 1}`;
-        asset.addTag(assetConfig.type.toLowerCase());
+        asset.addTag(assetConfig.assetType.toLowerCase());
 
+        // Random owner from participants
+        const owner = this.random.pick(participants);
+        const ownerId = owner?.id || participants[0].id;
+
+        // Add all proper asset components
         asset.addComponent(
-          new LifespanComponent(0, assetConfig.maxHealth * 100, assetConfig.maxHealth, assetConfig.decayRate)
+          new AssetTypeComponent(assetConfig.assetType, assetConfig.name, assetConfig.outputType)
+        );
+        asset.addComponent(new LevelComponent(assetConfig.level, assetConfig.maxLevel));
+        asset.addComponent(new OwnershipComponent(ownerId, assetConfig.basePrice, 0));
+        asset.addComponent(
+          new OperationalComponent(assetConfig.operators, assetConfig.baseProductionRate)
+        );
+        asset.addComponent(
+          new LifespanComponent(0, Infinity, assetConfig.maxHealth, assetConfig.decayRate)
         );
 
+        // Index all components
+        this.entityManager.indexComponent(asset.id, 'ASSET_TYPE');
+        this.entityManager.indexComponent(asset.id, 'LEVEL');
+        this.entityManager.indexComponent(asset.id, 'OWNERSHIP');
+        this.entityManager.indexComponent(asset.id, 'OPERATIONAL');
         this.entityManager.indexComponent(asset.id, 'LIFESPAN');
       }
     }

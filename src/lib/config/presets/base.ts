@@ -67,11 +67,11 @@ export const basePreset: SimulationConfig = {
       INDUSTRIAL: 0.35,
       SERVICE: 0.25,
     },
-    // Initial wealth distribution
+    // Initial wealth distribution ($0 - economy starts with no money)
     wealthDistribution: {
-      min: 100,
-      max: 50000,
-      gini: 0.4, // Moderate inequality
+      min: 0,
+      max: 0,
+      gini: 0, // Everyone starts equal at $0
     },
     // Demographics (per 1000 per tick)
     birthRate: 0.03,
@@ -80,8 +80,8 @@ export const basePreset: SimulationConfig = {
 
   // Government configuration
   government: {
-    // Starting treasury
-    initialTreasury: 100000,
+    // Starting treasury ($0 - government gets money from taxes only)
+    initialTreasury: 0,
     // Tax rates (0-1)
     incomeTaxRate: 0.22,
     salesTaxRate: 0.08,
@@ -92,10 +92,10 @@ export const basePreset: SimulationConfig = {
     infrastructureSpending: 10000,
   },
 
-  // Central bank configuration
+  // Central bank configuration (gold standard - no fiat creation)
   centralBank: {
-    initialReserves: 500000,
-    initialMoneySupply: 5000000,
+    initialReserves: 0, // $0 - CB gets gold reserves only
+    initialMoneySupply: 0, // Money enters via gold mining
     benchmarkInterestRate: 0.05, // 5%
     reserveRequirement: 0.10, // 10%
     inflationTarget: 0.02, // 2%
@@ -103,7 +103,7 @@ export const basePreset: SimulationConfig = {
 
   // Banking system configuration
   banking: {
-    initialCapital: 200000,
+    initialCapital: 0, // $0 - banks accumulate capital from deposits
     depositInterestRate: 0.02, // 2%
     loanInterestRate: 0.07, // 7%
     maxLTV: 0.80, // 80% loan-to-value
@@ -271,7 +271,7 @@ export const basePreset: SimulationConfig = {
         name: 'Machinery',
         unit: 'units',
         basePrice: 5000,
-        inputs: { 'Steel': 5, 'Copper Wire': 10 },
+        inputs: { Steel: 5, 'Copper Wire': 10 },
         outputQuantity: 1,
         manufacturingTime: 10,
         laborCost: 50,
@@ -281,7 +281,7 @@ export const basePreset: SimulationConfig = {
         name: 'Tools',
         unit: 'sets',
         basePrice: 200,
-        inputs: { 'Steel': 1 },
+        inputs: { Steel: 1 },
         outputQuantity: 5,
         manufacturingTime: 3,
         laborCost: 10,
@@ -291,10 +291,41 @@ export const basePreset: SimulationConfig = {
         name: 'Building Materials',
         unit: 'pallets',
         basePrice: 500,
-        inputs: { 'Steel': 2, 'Processed Lumber': 5 },
+        inputs: { Steel: 2, 'Processed Lumber': 5 },
         outputQuantity: 1,
         manufacturingTime: 5,
         laborCost: 15,
+        isProductive: true,
+      },
+      // Asset-building equipment
+      {
+        name: 'Mining Equipment',
+        unit: 'sets',
+        basePrice: 3000,
+        inputs: { Steel: 3, Machinery: 1 },
+        outputQuantity: 1,
+        manufacturingTime: 8,
+        laborCost: 30,
+        isProductive: true,
+      },
+      {
+        name: 'Farm Equipment',
+        unit: 'sets',
+        basePrice: 2000,
+        inputs: { Steel: 2, Machinery: 1 },
+        outputQuantity: 1,
+        manufacturingTime: 6,
+        laborCost: 20,
+        isProductive: true,
+      },
+      {
+        name: 'Industrial Machinery',
+        unit: 'units',
+        basePrice: 8000,
+        inputs: { Steel: 8, 'Copper Wire': 15, Machinery: 2 },
+        outputQuantity: 1,
+        manufacturingTime: 15,
+        laborCost: 60,
         isProductive: true,
       },
       // Desired (consumed by participants)
@@ -335,12 +366,35 @@ export const basePreset: SimulationConfig = {
         name: 'Vehicles',
         unit: 'units',
         basePrice: 25000,
-        inputs: { 'Steel': 10, 'Rubber': 2, 'Electronics': 5 },
+        inputs: { Steel: 10, Rubber: 2, Electronics: 5 },
         outputQuantity: 1,
         manufacturingTime: 20,
         laborCost: 100,
         isProductive: false,
         utilityValue: 50,
+      },
+      // Gold-consuming products (prevent inflation by removing gold from economy)
+      {
+        name: 'Jewelry',
+        unit: 'pieces',
+        basePrice: 500,
+        inputs: { Gold: 0.1, 'Copper Wire': 1 },
+        outputQuantity: 1,
+        manufacturingTime: 5,
+        laborCost: 25,
+        isProductive: false,
+        utilityValue: 40,
+      },
+      {
+        name: 'Luxury Electronics',
+        unit: 'units',
+        basePrice: 2000,
+        inputs: { Gold: 0.2, 'Copper Wire': 10, Steel: 2 },
+        outputQuantity: 1,
+        manufacturingTime: 10,
+        laborCost: 50,
+        isProductive: false,
+        utilityValue: 60,
       },
     ],
   },

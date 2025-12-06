@@ -550,3 +550,254 @@ export class NeedsComponent extends Component {
     return copy;
   }
 }
+
+/**
+ * LevelComponent - Upgrade levels for assets.
+ *
+ * Assets can be upgraded to higher levels which:
+ * - Increase production efficiency
+ * - May require more operators
+ * - Generally have better durability
+ */
+export class LevelComponent extends Component {
+  readonly type = 'LEVEL' as const;
+
+  /** Current level (1-based) */
+  level: number;
+  /** Maximum level this asset can reach */
+  maxLevel: number;
+  /** Production multiplier: 1 + (level - 1) * 0.5 */
+  efficiencyMultiplier: number;
+
+  constructor(level: number = 1, maxLevel: number = 5) {
+    super();
+    this.level = level;
+    this.maxLevel = maxLevel;
+    this.efficiencyMultiplier = this.calculateMultiplier();
+  }
+
+  /**
+   * Calculates efficiency multiplier based on level.
+   * Level 1 = 1x, Level 2 = 1.5x, Level 3 = 2x, Level 4 = 2.5x, Level 5 = 3x
+   */
+  private calculateMultiplier(): number {
+    return 1 + (this.level - 1) * 0.5;
+  }
+
+  /**
+   * Upgrades the asset to the next level.
+   *
+   * @returns True if upgrade succeeded, false if already at max
+   */
+  upgrade(): boolean {
+    if (this.level >= this.maxLevel) return false;
+    this.level++;
+    this.efficiencyMultiplier = this.calculateMultiplier();
+    return true;
+  }
+
+  /**
+   * Checks if asset can be upgraded.
+   */
+  canUpgrade(): boolean {
+    return this.level < this.maxLevel;
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      level: this.level,
+      maxLevel: this.maxLevel,
+      efficiencyMultiplier: this.efficiencyMultiplier,
+    };
+  }
+
+  clone(): LevelComponent {
+    const copy = new LevelComponent(this.level, this.maxLevel);
+    return copy;
+  }
+}
+
+/**
+ * OwnershipComponent - Tracks who owns an entity (typically an asset).
+ *
+ * Ownership determines:
+ * - Who receives profits from the asset's production
+ * - Who is responsible for maintenance/upgrades
+ * - Who can sell or transfer the asset
+ */
+export class OwnershipComponent extends Component {
+  readonly type = 'OWNERSHIP' as const;
+
+  /** ID of the entity that owns this asset */
+  ownerId: string;
+  /** Price paid to acquire the asset */
+  purchasePrice: number;
+  /** Tick when ownership was established */
+  acquiredAt: number;
+
+  constructor(ownerId: string, purchasePrice: number = 0, acquiredAt: number = 0) {
+    super();
+    this.ownerId = ownerId;
+    this.purchasePrice = purchasePrice;
+    this.acquiredAt = acquiredAt;
+  }
+
+  /**
+   * Transfers ownership to a new owner.
+   *
+   * @param newOwnerId - ID of the new owner
+   * @param salePrice - Price of the sale (becomes new purchase price)
+   * @param tick - Current tick for record keeping
+   */
+  transfer(newOwnerId: string, salePrice: number, tick: number): void {
+    this.ownerId = newOwnerId;
+    this.purchasePrice = salePrice;
+    this.acquiredAt = tick;
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      ownerId: this.ownerId,
+      purchasePrice: this.purchasePrice,
+      acquiredAt: this.acquiredAt,
+    };
+  }
+
+  clone(): OwnershipComponent {
+    return new OwnershipComponent(this.ownerId, this.purchasePrice, this.acquiredAt);
+  }
+}
+
+/**
+ * OperationalComponent - Tracks asset operation status.
+ *
+ * Assets may require operators (workers) to function.
+ * An asset without enough operators produces nothing.
+ *
+ * Note: In the current gold-standard model, everyone works for themselves
+ * so "operators" is more about which participants are using the asset.
+ */
+export class OperationalComponent extends Component {
+  readonly type = 'OPERATIONAL' as const;
+
+  /** Number of operators required for full production */
+  requiredOperators: number;
+  /** IDs of current operators */
+  currentOperators: string[] = [];
+  /** Whether asset is currently operational */
+  isOperational: boolean = false;
+  /** Base production rate when fully staffed */
+  baseProductionRate: number;
+
+  constructor(requiredOperators: number = 1, baseProductionRate: number = 1) {
+    super();
+    this.requiredOperators = requiredOperators;
+    this.baseProductionRate = baseProductionRate;
+  }
+
+  /**
+   * Adds an operator to this asset.
+   *
+   * @param operatorId - ID of the operator to add
+   * @returns True if added, false if already at capacity
+   */
+  addOperator(operatorId: string): boolean {
+    if (this.currentOperators.length >= this.requiredOperators) return false;
+    if (this.currentOperators.includes(operatorId)) return false;
+    this.currentOperators.push(operatorId);
+    this.updateOperationalStatus();
+    return true;
+  }
+
+  /**
+   * Removes an operator from this asset.
+   *
+   * @param operatorId - ID of the operator to remove
+   * @returns True if removed
+   */
+  removeOperator(operatorId: string): boolean {
+    const index = this.currentOperators.indexOf(operatorId);
+    if (index === -1) return false;
+    this.currentOperators.splice(index, 1);
+    this.updateOperationalStatus();
+    return true;
+  }
+
+  /**
+   * Updates operational status based on operator count.
+   */
+  private updateOperationalStatus(): void {
+    this.isOperational = this.currentOperators.length > 0;
+  }
+
+  /**
+   * Gets the efficiency based on staffing level.
+   * Partial staffing = partial efficiency.
+   *
+   * @returns Efficiency multiplier (0-1)
+   */
+  getStaffingEfficiency(): number {
+    if (this.requiredOperators === 0) return 1;
+    return Math.min(1, this.currentOperators.length / this.requiredOperators);
+  }
+
+  /**
+   * Gets current production rate adjusted for staffing.
+   */
+  getCurrentProductionRate(): number {
+    return this.baseProductionRate * this.getStaffingEfficiency();
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      requiredOperators: this.requiredOperators,
+      currentOperators: [...this.currentOperators],
+      isOperational: this.isOperational,
+      baseProductionRate: this.baseProductionRate,
+    };
+  }
+
+  clone(): OperationalComponent {
+    const copy = new OperationalComponent(this.requiredOperators, this.baseProductionRate);
+    copy.currentOperators = [...this.currentOperators];
+    copy.isOperational = this.isOperational;
+    return copy;
+  }
+}
+
+/**
+ * AssetTypeComponent - Defines the type and category of an asset.
+ */
+export class AssetTypeComponent extends Component {
+  readonly type = 'ASSET_TYPE' as const;
+
+  /** The category of asset (MINING, FARMING, INDUSTRIAL) */
+  assetType: 'MINING' | 'FARMING' | 'INDUSTRIAL';
+  /** Human-readable name */
+  name: string;
+  /** What resource this asset helps produce */
+  outputType: string;
+
+  constructor(assetType: 'MINING' | 'FARMING' | 'INDUSTRIAL', name: string, outputType: string) {
+    super();
+    this.assetType = assetType;
+    this.name = name;
+    this.outputType = outputType;
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      assetType: this.assetType,
+      name: this.name,
+      outputType: this.outputType,
+    };
+  }
+
+  clone(): AssetTypeComponent {
+    return new AssetTypeComponent(this.assetType, this.name, this.outputType);
+  }
+}

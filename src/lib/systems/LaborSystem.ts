@@ -1,18 +1,22 @@
 /**
- * LaborSystem - Work Assignment and Wages
+ * LaborSystem - Work Capacity Management
  *
- * This system manages the labor market:
- * - Assigns unemployed participants to assets needing workers
- * - Processes wage payments from asset owners to workers
- * - Tracks employment statistics
+ * In this gold-standard economy:
+ * - EVERYONE works (no unemployment concept)
+ * - Participants earn by producing and selling resources
+ * - No wages - income comes from selling produced goods
+ * - Labor capacity determines how much a participant can produce
  *
- * Labor is required for all production in the economy.
+ * This system manages:
+ * - Resetting labor allocations each tick
+ * - Tracking labor statistics
+ * - (Future) Skill improvement over time
  */
 
 import type { Tick } from '@/types';
 import type { System, SimulationEngine } from '@/lib/engine/SimulationEngine';
 import { SYSTEM_PRIORITIES } from './index';
-import { WalletComponent, LaborComponent } from '@/lib/entities/base/Component';
+import { LaborComponent } from '@/lib/entities/base/Component';
 
 export class LaborSystem implements System {
   readonly name = 'LaborSystem';
@@ -20,23 +24,35 @@ export class LaborSystem implements System {
 
   private engine!: SimulationEngine;
 
+  /** Total labor capacity in the economy */
+  private totalLaborCapacity: number = 0;
+
+  /** Labor by skill type */
+  private laborBySkill: Record<string, number> = {
+    MINING: 0,
+    FARMING: 0,
+    INDUSTRIAL: 0,
+    SERVICE: 0,
+  };
+
   initialize(engine: SimulationEngine): void {
     this.engine = engine;
   }
 
   update(tick: Tick): void {
-    // Reset labor allocation each tick
+    // Reset labor allocations at start of tick
     this.resetLaborAllocations();
 
-    // Match workers to jobs (simplified)
-    this.matchWorkersToJobs(tick);
+    // Calculate labor statistics
+    this.calculateLaborStatistics();
 
-    // Pay wages
-    this.payWages(tick);
+    // (Future) Skill improvement based on activity
+    // this.processSkillGrowth(tick);
   }
 
   /**
    * Resets labor allocations at start of tick.
+   * Each participant starts fresh each tick.
    */
   private resetLaborAllocations(): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -45,62 +61,78 @@ export class LaborSystem implements System {
       const labor = participant.getComponent<LaborComponent>('LABOR');
       if (labor) {
         labor.resetAllocation();
+        // Everyone works - remove any lingering employment flags
+        labor.isEmployed = false;
+        labor.employerId = undefined;
+        labor.wageRate = 0;
       }
     }
   }
 
   /**
-   * Simple job matching - assigns unemployed workers to available positions.
+   * Calculates aggregate labor statistics for metrics.
    */
-  private matchWorkersToJobs(tick: Tick): void {
-    const unemployed = this.engine.entityManager.getByType('PARTICIPANT')
-      .filter((p) => {
-        const labor = p.getComponent<LaborComponent>('LABOR');
-        return labor && !labor.isEmployed;
-      });
+  private calculateLaborStatistics(): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
 
-    // For now, just randomly employ some workers
-    // In full implementation, this would match workers to specific assets
-    for (const participant of unemployed) {
+    this.totalLaborCapacity = 0;
+    this.laborBySkill = {
+      MINING: 0,
+      FARMING: 0,
+      INDUSTRIAL: 0,
+      SERVICE: 0,
+    };
+
+    for (const participant of participants) {
       const labor = participant.getComponent<LaborComponent>('LABOR');
-      if (labor && this.engine.random.chance(0.1)) { // 10% chance to find job per tick
-        labor.isEmployed = true;
-        labor.wageRate = 50 + this.engine.random.nextFloat(0, 50);
+      if (!labor) continue;
 
-        this.engine.eventBus.emit('HIRE', tick, {
-          targetEntityId: participant.id,
-          data: { wageRate: labor.wageRate },
-        });
+      this.totalLaborCapacity += labor.capacity;
+
+      // Determine primary skill and count
+      let maxSkill = 0;
+      let primarySkill = 'MINING';
+
+      for (const [skill, level] of Object.entries(labor.skills)) {
+        if (level > maxSkill) {
+          maxSkill = level;
+          primarySkill = skill;
+        }
+      }
+
+      if (primarySkill in this.laborBySkill) {
+        this.laborBySkill[primarySkill] += labor.capacity;
       }
     }
   }
 
   /**
-   * Pays wages to employed workers.
+   * Gets total labor capacity in the economy.
    */
-  private payWages(tick: Tick): void {
-    const employed = this.engine.entityManager.getByType('PARTICIPANT')
-      .filter((p) => {
-        const labor = p.getComponent<LaborComponent>('LABOR');
-        return labor && labor.isEmployed;
-      });
+  getTotalLaborCapacity(): number {
+    return this.totalLaborCapacity;
+  }
 
-    for (const participant of employed) {
-      const labor = participant.getComponent<LaborComponent>('LABOR');
-      const wallet = participant.getComponent<WalletComponent>('WALLET');
+  /**
+   * Gets labor breakdown by primary skill.
+   */
+  getLaborBySkill(): Record<string, number> {
+    return { ...this.laborBySkill };
+  }
 
-      if (labor && wallet) {
-        // Add wage to wallet (simplified - money comes from "economy")
-        wallet.deposit(labor.wageRate);
-
-        this.engine.eventBus.emit('TRANSACTION', tick, {
-          targetEntityId: participant.id,
-          data: {
-            type: 'WAGE',
-            amount: labor.wageRate,
-          },
-        });
-      }
+  /**
+   * Gets the percentage of labor in each skill category.
+   */
+  getLaborDistribution(): Record<string, number> {
+    if (this.totalLaborCapacity === 0) {
+      return { MINING: 0, FARMING: 0, INDUSTRIAL: 0, SERVICE: 0 };
     }
+
+    return {
+      MINING: this.laborBySkill.MINING / this.totalLaborCapacity,
+      FARMING: this.laborBySkill.FARMING / this.totalLaborCapacity,
+      INDUSTRIAL: this.laborBySkill.INDUSTRIAL / this.totalLaborCapacity,
+      SERVICE: this.laborBySkill.SERVICE / this.totalLaborCapacity,
+    };
   }
 }

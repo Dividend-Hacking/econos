@@ -28,23 +28,46 @@ const eventTypeConfig: Record<
   string,
   { color: string; label: string }
 > = {
+  // Gold standard events (most important!)
+  GOLD_DISCOVERED: { color: 'text-yellow-300', label: 'GOLD!' },
+  GOLD_EXCHANGED: { color: 'text-yellow-400', label: 'GOLD$' },
+  GOLD_CONSUMED: { color: 'text-yellow-600', label: '-GOLD' },
+
+  // Population
   BIRTH: { color: 'text-emerald-400', label: 'BIRTH' },
   DEATH: { color: 'text-red-400', label: 'DEATH' },
-  TRANSACTION: { color: 'text-blue-400', label: 'TRANS' },
-  MARKET_TRADE: { color: 'text-cyan-400', label: 'TRADE' },
+
+  // Production
+  EXTRACTION: { color: 'text-amber-400', label: 'MINE' },
+  HARVEST: { color: 'text-green-400', label: 'FARM' },
+  REFINING: { color: 'text-blue-300', label: 'REFINE' },
+  MANUFACTURING: { color: 'text-purple-400', label: 'MAKE' },
   PRODUCTION: { color: 'text-yellow-400', label: 'PROD' },
   CONSUMPTION: { color: 'text-orange-400', label: 'CONS' },
+
+  // Trading
+  TRANSACTION: { color: 'text-blue-400', label: 'TRANS' },
+  MARKET_TRADE: { color: 'text-cyan-400', label: 'TRADE' },
+
+  // Banking
+  DEPOSIT: { color: 'text-green-300', label: 'DEP' },
   LOAN_ISSUED: { color: 'text-purple-400', label: 'LOAN' },
   LOAN_REPAID: { color: 'text-purple-300', label: 'REPAY' },
+  INTEREST_PAID: { color: 'text-teal-300', label: 'INT' },
+
+  // Money
+  MONEY_CREATED: { color: 'text-green-400', label: '+$' },
+  MONEY_DESTROYED: { color: 'text-red-400', label: '-$' },
+
+  // Government
   TAX_COLLECTED: { color: 'text-red-300', label: 'TAX' },
   STIMULUS_DISTRIBUTED: { color: 'text-green-300', label: 'STIM' },
   INTEREST_RATE_CHANGE: { color: 'text-amber-400', label: 'RATE' },
-  MONEY_CREATED: { color: 'text-green-400', label: '+MONEY' },
-  MONEY_DESTROYED: { color: 'text-red-400', label: '-MONEY' },
+
+  // Assets
   ASSET_DECAYED: { color: 'text-gray-400', label: 'DECAY' },
   ASSET_DESTROYED: { color: 'text-red-500', label: 'DESTROY' },
-  HIRE: { color: 'text-teal-400', label: 'HIRE' },
-  FIRE: { color: 'text-orange-500', label: 'FIRE' },
+
   DEFAULT: { color: 'text-gray-400', label: 'EVENT' },
 };
 
@@ -55,10 +78,31 @@ function formatEventMessage(event: SimulationEvent): string {
   const data = event.data;
 
   switch (event.type) {
+    // Gold events
+    case 'GOLD_DISCOVERED':
+      return `Found ${data.quantity} oz gold!`;
+    case 'GOLD_EXCHANGED':
+      return `${data.goldAmount} oz → $${data.moneyReceived}`;
+    case 'GOLD_CONSUMED':
+      return `${data.quantity} oz used for ${data.product}`;
+
+    // Production events
+    case 'EXTRACTION':
+      return `Mined ${Number(data.quantity).toFixed(1)} ${data.resource}`;
+    case 'HARVEST':
+      return `Harvested ${Number(data.quantity).toFixed(1)} ${data.resource}`;
+    case 'REFINING':
+      return `Refined ${Number(data.quantity).toFixed(1)} ${data.resource}`;
+    case 'MANUFACTURING':
+      return `Made ${Number(data.quantity).toFixed(1)} ${data.resource}`;
+
+    // Population
     case 'BIRTH':
-      return `New participant with ${data.skill} skill`;
+      return `New participant (${data.skill || 'worker'})`;
     case 'DEATH':
-      return `Died at age ${data.age} (${data.causeOfDeath})`;
+      return `Died${data.causeOfDeath ? ` (${data.causeOfDeath})` : ''}`;
+
+    // Money
     case 'TRANSACTION':
       return `${data.type}: $${Number(data.amount).toFixed(2)}`;
     case 'MARKET_TRADE':
@@ -73,10 +117,13 @@ function formatEventMessage(event: SimulationEvent): string {
       return `$${data.amount} (${data.source})`;
     case 'MONEY_DESTROYED':
       return `$${data.amount} (${data.source})`;
+
+    // Assets
     case 'ASSET_DECAYED':
       return `Health: ${Number(data.health).toFixed(0)}%`;
+
     default:
-      return JSON.stringify(data).slice(0, 50);
+      return JSON.stringify(data).slice(0, 40);
   }
 }
 

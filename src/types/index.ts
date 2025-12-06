@@ -101,12 +101,17 @@ export type EventType =
   | 'LOAN_REPAID'           // Loan paid off
   | 'INTEREST_PAID'         // Interest payment made
 
+  // Gold standard events (money creation/destruction)
+  | 'GOLD_DISCOVERED'       // Participant found gold while mining
+  | 'GOLD_EXCHANGED'        // Participant exchanged gold for money at bank
+  | 'GOLD_CONSUMED'         // Gold used up in manufacturing
+
   // Monetary policy
-  | 'MONEY_CREATED'         // Central bank printed money
-  | 'MONEY_DESTROYED'       // Central bank destroyed money
+  | 'MONEY_CREATED'         // Money created (gold deposit or lending)
+  | 'MONEY_DESTROYED'       // Money destroyed (loan repayment)
   | 'INTEREST_RATE_CHANGE'  // Benchmark rate changed
-  | 'QE_ACTIVATED'          // Quantitative easing started
-  | 'QT_ACTIVATED'          // Quantitative tightening started
+  | 'QE_ACTIVATED'          // Central bank buying gold
+  | 'QT_ACTIVATED'          // Central bank selling gold
 
   // Fiscal policy
   | 'TAX_COLLECTED'         // Tax payment received
