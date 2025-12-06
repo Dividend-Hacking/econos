@@ -81,6 +81,23 @@ export class ShelterSystem implements System {
   }
 
   /**
+   * Gets the set of participant IDs currently assigned as builders.
+   * Used to avoid O(n²) nested loops when checking if participants are building.
+   * Call once before loops, then use Set.has() for O(1) lookups.
+   */
+  private getActiveBuilderIds(): Set<string> {
+    const shelters = this.engine.entityManager.getByType('SHELTER');
+    const builderIds = new Set<string>();
+    for (const shelter of shelters) {
+      const comp = shelter.getComponent<ShelterComponent>('SHELTER');
+      if (comp?.builderId) {
+        builderIds.add(comp.builderId);
+      }
+    }
+    return builderIds;
+  }
+
+  /**
    * Updates the system for one tick.
    * Manages shelter construction progress and participant safety.
    */
@@ -151,9 +168,13 @@ export class ShelterSystem implements System {
 
   /**
    * Assigns an available builder to an incomplete shelter.
+   * Performance: Uses getActiveBuilderIds() for O(1) builder checks instead of O(n²) nested loops.
    */
-  private assignBuilderToShelter(shelterComp: ShelterComponent, shelterId: string): void {
+  private assignBuilderToShelter(shelterComp: ShelterComponent, _shelterId: string): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
+
+    // Get builder IDs once before loop - O(1) lookup instead of O(n) nested loop
+    const activeBuilderIds = this.getActiveBuilderIds();
 
     // Find nearest productive participant not already building
     let nearestBuilder: { id: string; distance: number } | null = null;
@@ -162,17 +183,8 @@ export class ShelterSystem implements System {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
       if (!lifespan || lifespan.shouldDie() || !lifespan.isProductive()) continue;
 
-      // Check if already building another shelter
-      const shelters = this.engine.entityManager.getByType('SHELTER');
-      let isBuilding = false;
-      for (const s of shelters) {
-        const comp = s.getComponent<ShelterComponent>('SHELTER');
-        if (comp && comp.builderId === participant.id) {
-          isBuilding = true;
-          break;
-        }
-      }
-      if (isBuilding) continue;
+      // Check if already building another shelter - O(1) Set lookup
+      if (activeBuilderIds.has(participant.id)) continue;
 
       // Calculate distance to shelter
       const position = participant.getComponent<PositionComponent>('POSITION');
@@ -536,12 +548,16 @@ export class ShelterSystem implements System {
    * Participants willingly donate Stone and Iron to a collector who will build.
    * This is a survival mechanism - shelters protect everyone, so sharing makes sense.
    *
+   * Performance: Uses getActiveBuilderIds() for O(1) builder checks instead of O(n²) nested loops.
+   *
    * @param tick - Current simulation tick for event emission
    * @returns The collector participant's ID if pooling succeeded, null otherwise
    */
   private poolResourcesForShelter(tick: Tick): string | null {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
-    const shelters = this.engine.entityManager.getByType('SHELTER');
+
+    // Get builder IDs once before loop - O(1) lookup instead of O(n) nested loop
+    const activeBuilderIds = this.getActiveBuilderIds();
 
     // Calculate total resources and find a potential collector (first productive participant not building)
     let totalStone = 0;
@@ -558,19 +574,9 @@ export class ShelterSystem implements System {
       totalStone += inventory.getQuantity('Stone');
       totalIron += inventory.getQuantity('Iron');
 
-      // First productive participant not already building becomes collector
-      if (!collector) {
-        let isBuilding = false;
-        for (const s of shelters) {
-          const comp = s.getComponent<ShelterComponent>('SHELTER');
-          if (comp && comp.builderId === participant.id) {
-            isBuilding = true;
-            break;
-          }
-        }
-        if (!isBuilding) {
-          collector = { id: participant.id, inventory };
-        }
+      // First productive participant not already building becomes collector - O(1) Set lookup
+      if (!collector && !activeBuilderIds.has(participant.id)) {
+        collector = { id: participant.id, inventory };
       }
     }
 
@@ -649,6 +655,8 @@ export class ShelterSystem implements System {
    * - Population exceeds current operational shelter capacity
    * - Someone has enough resources (50 Stone + 25 Iron) OR resources can be pooled
    * - Not too many shelters already under construction (max 2)
+   *
+   * Performance: Uses getActiveBuilderIds() for O(1) builder checks instead of O(n²) nested loops.
    */
   private processShelterConstruction(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -677,21 +685,16 @@ export class ShelterSystem implements System {
     if (capacityNeeded < 1) return;
     if (sheltersUnderConstruction >= 2) return; // Limit concurrent construction
 
+    // Get builder IDs once before loop - O(1) lookup instead of O(n) nested loop
+    const activeBuilderIds = this.getActiveBuilderIds();
+
     // First, try to find a participant with enough resources individually
     for (const participant of participants) {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
       if (!lifespan || !lifespan.isProductive()) continue;
 
-      // Check if already building a shelter
-      let isAlreadyBuilding = false;
-      for (const s of shelters) {
-        const comp = s.getComponent<ShelterComponent>('SHELTER');
-        if (comp && comp.builderId === participant.id) {
-          isAlreadyBuilding = true;
-          break;
-        }
-      }
-      if (isAlreadyBuilding) continue;
+      // Check if already building a shelter - O(1) Set lookup
+      if (activeBuilderIds.has(participant.id)) continue;
 
       const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
       if (!inventory) continue;
