@@ -2,13 +2,14 @@
  * EnemySystem - Manages enemy spawning, movement, and combat.
  *
  * Enemy behavior:
- * 1. Enemies spawn at map edges based on population (1 enemy per 20 people)
- * 2. Each tick, enemies move 50px toward the nearest participant
- * 3. When within 100px, enemies shoot and kill a participant (1 shot per tick)
+ * 1. Enemies spawn at map edges based on population (1 enemy per 10 people)
+ * 2. Each tick, enemies move 100px toward the nearest participant
+ * 3. When within 200px, enemies can kill up to 3 participants per tick
  * 4. Participants in shelters are protected from attacks
  *
  * This provides population control - as population grows, more enemies spawn,
  * creating natural pressure on the economy to build shelters for protection.
+ * Enemies are highly deadly to emphasize the importance of shelter construction.
  */
 
 import type { Tick } from '@/types';
@@ -37,6 +38,8 @@ interface EnemyConfig {
   spawnPadding: number;
   /** Grid size for positioning */
   gridSize: number;
+  /** Maximum number of participants an enemy can kill per tick */
+  killsPerTick: number;
 }
 
 /**
@@ -49,14 +52,15 @@ export class EnemySystem implements System {
 
   private engine!: SimulationEngine;
 
-  /** Configuration for enemy mechanics */
+  /** Configuration for enemy mechanics - tuned for high danger to encourage shelter building */
   private config: EnemyConfig = {
-    enemiesPerPopulation: 20,  // 1 enemy spawns per 20 participants
-    moveSpeed: 50,             // Move 50 pixels per tick
-    shootRange: 100,           // Can shoot within 100px
-    dangerRange: 200,          // Participants flee when enemy within 200px
+    enemiesPerPopulation: 10,  // 1 enemy spawns per 10 participants (2x more enemies)
+    moveSpeed: 100,            // Move 100 pixels per tick (2x faster)
+    shootRange: 200,           // Can shoot within 200px (2x range)
+    dangerRange: 350,          // Participants flee when enemy within 350px (larger threat zone)
     spawnPadding: 50,          // Spawn within 50px of map edges
     gridSize: 3000,            // Map size for spawning
+    killsPerTick: 3,           // Each enemy can kill up to 3 participants per tick
   };
 
   /**
@@ -280,35 +284,48 @@ export class EnemySystem implements System {
   }
 
   /**
-   * Processes enemy attacks - enemies within shootRange kill their target.
-   * Each enemy can shoot once per tick, instantly killing one participant.
+   * Processes enemy attacks - enemies within shootRange kill nearby participants.
+   * Each enemy can kill up to killsPerTick participants per tick (default 3).
+   * This makes enemies extremely deadly, emphasizing the need for shelter protection.
    */
   private processAttacks(tick: Tick): void {
     const enemies = this.engine.entityManager.getByType('ENEMY');
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+
+    // Track killed participants this tick to avoid double-killing
+    const killedThisTick = new Set<string>();
 
     for (const enemy of enemies) {
       const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
-      if (!enemyComp || !enemyComp.targetId) continue;
+      if (!enemyComp) continue;
 
-      // Get target participant
-      const target = this.engine.entityManager.get(enemyComp.targetId);
-      if (!target) {
-        enemyComp.targetId = null;
-        continue;
+      const enemyPos = enemyComp.position;
+      let killCount = 0;
+
+      // Get all valid (unprotected, alive) targets sorted by distance
+      const validTargets = this.getValidTargets(participants);
+      const nearbyTargets = validTargets
+        .filter(t => !killedThisTick.has(t.id))
+        .map(t => ({
+          ...t,
+          distance: Math.sqrt(
+            (t.position.x - enemyPos.x) ** 2 + (t.position.y - enemyPos.y) ** 2
+          ),
+        }))
+        .filter(t => t.distance <= this.config.shootRange)
+        .sort((a, b) => a.distance - b.distance);
+
+      // Kill up to killsPerTick participants within range
+      for (const target of nearbyTargets) {
+        if (killCount >= this.config.killsPerTick) break;
+
+        this.killParticipant(target.id, enemy.id, tick);
+        killedThisTick.add(target.id);
+        killCount++;
       }
 
-      // Check if target is still valid (not sheltered, alive)
-      const position = target.getComponent<PositionComponent>('POSITION');
-      const targetPos = position ? { x: position.x, y: position.y } : { x: 0, y: 0 };
-
-      // Calculate distance to target
-      const distance = enemyComp.distanceTo(targetPos.x, targetPos.y);
-
-      // If within shooting range, kill the target
-      if (distance <= this.config.shootRange) {
-        this.killParticipant(enemyComp.targetId, enemy.id, tick);
-        enemyComp.targetId = null; // Clear target after killing
-      }
+      // Clear target after attack phase
+      enemyComp.targetId = null;
     }
   }
 
