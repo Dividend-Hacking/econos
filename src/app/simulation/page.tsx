@@ -199,7 +199,18 @@ export default function SimulationPage() {
   return (
     <div className="relative min-h-screen bg-[#0a0a1a]">
       {/* Visual Grid - always renders behind the dashboard */}
-      <VisualGrid entities={state?.entities || []} />
+      <VisualGrid
+        entities={state?.entities || []}
+        metrics={state?.metrics || null}
+        isRunning={state?.isRunning || false}
+        isPaused={state?.isPaused || false}
+        speed={state?.speed || 1}
+        currentTick={state?.tick || 0}
+        onStart={start}
+        onPause={pause}
+        onResume={resume}
+        onSetSpeed={setSpeed}
+      />
 
       {/* Dashboard Layout - fades out when visual mode is active */}
       <DashboardLayout

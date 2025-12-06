@@ -9,4 +9,5 @@ export { VisualGrid } from './VisualGrid';
 export { EntityRenderer } from './EntityRenderer';
 export { EntitySprite } from './EntitySprite';
 export { EntityTooltip } from './EntityTooltip';
+export { VisualSidebar } from './VisualSidebar';
 export { useGridTransform } from './useGridTransform';

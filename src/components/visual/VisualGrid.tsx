@@ -11,6 +11,7 @@
  * - Renders EntityRenderer for all simulation entities
  * - Visible through glassmorphism dashboard
  * - Escape key to exit visual mode
+ * - Sidebar with controls and metrics
  */
 
 'use client';
@@ -19,7 +20,8 @@ import { useEffect } from 'react';
 import { useSimulationStore, selectGridViewport, selectIsVisualModeActive } from '@/lib/state/SimulationStore';
 import { useGridTransform } from './useGridTransform';
 import { EntityRenderer } from './EntityRenderer';
-import type { SerializedEntity } from '@/types';
+import { VisualSidebar } from './VisualSidebar';
+import type { SerializedEntity, SimulationMetrics } from '@/types';
 
 /**
  * Grid configuration constants.
@@ -33,6 +35,24 @@ const CELL_SIZE = 40; // Size of each grid cell in pixels
 interface VisualGridProps {
   /** Entities to render on the grid */
   entities: SerializedEntity[];
+  /** Current simulation metrics */
+  metrics: SimulationMetrics | null;
+  /** Whether simulation is running */
+  isRunning: boolean;
+  /** Whether simulation is paused */
+  isPaused: boolean;
+  /** Current playback speed */
+  speed: number;
+  /** Current tick */
+  currentTick: number;
+  /** Handler to start simulation */
+  onStart: () => void;
+  /** Handler to pause simulation */
+  onPause: () => void;
+  /** Handler to resume simulation */
+  onResume: () => void;
+  /** Handler to change speed */
+  onSetSpeed: (speed: number) => void;
 }
 
 /**
@@ -121,7 +141,18 @@ function GridBackground() {
  * Renders the pannable/zoomable grid with all simulation entities.
  * Always visible behind the dashboard (z-index 0).
  */
-export function VisualGrid({ entities }: VisualGridProps) {
+export function VisualGrid({
+  entities,
+  metrics,
+  isRunning,
+  isPaused,
+  speed,
+  currentTick,
+  onStart,
+  onPause,
+  onResume,
+  onSetSpeed,
+}: VisualGridProps) {
   // Get visual mode state from store
   const isVisualModeActive = useSimulationStore(selectIsVisualModeActive);
   const viewport = useSimulationStore(selectGridViewport);
@@ -188,11 +219,27 @@ export function VisualGrid({ entities }: VisualGridProps) {
         />
       </div>
 
-      {/* Visual mode indicator - shows current zoom level and hints */}
+      {/* Visual mode UI elements */}
       {isVisualModeActive && (
-        <div className="absolute bottom-4 right-4 px-3 py-1.5 bg-white/5 backdrop-blur-sm rounded-lg text-xs text-white/40 font-mono">
-          {((viewport?.scale ?? 1) * 100).toFixed(0)}% | Double-click to reset | ESC to exit
-        </div>
+        <>
+          {/* Sidebar with controls and metrics (right side) */}
+          <VisualSidebar
+            isRunning={isRunning}
+            isPaused={isPaused}
+            speed={speed}
+            currentTick={currentTick}
+            metrics={metrics}
+            onStart={onStart}
+            onPause={onPause}
+            onResume={onResume}
+            onSetSpeed={onSetSpeed}
+          />
+
+          {/* Zoom indicator (bottom-left, moved from right) */}
+          <div className="absolute bottom-4 left-4 px-3 py-1.5 bg-white/5 backdrop-blur-sm rounded-lg text-xs text-white/40 font-mono">
+            {((viewport?.scale ?? 1) * 100).toFixed(0)}% | Double-click to reset | ESC to exit
+          </div>
+        </>
       )}
     </div>
   );
