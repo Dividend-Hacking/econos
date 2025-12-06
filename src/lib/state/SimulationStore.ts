@@ -617,5 +617,31 @@ export const selectGridViewport = (state: SimulationStoreState) =>
 export const selectHoveredEntityId = (state: SimulationStoreState) =>
   state.ui.hoveredEntityId;
 
+/**
+ * Selector for getting recently traded participants from FOOD_TRADE events.
+ * Returns a Map of participant IDs to their trade type (buy/sell).
+ * Only includes trades from the last 3 ticks for visual indicator persistence.
+ */
+export const selectRecentlyTradedParticipants = (state: SimulationStoreState) => {
+  const currentTick = state.state?.tick ?? 0;
+  const tradeMap = new Map<EntityId, { tick: number; type: 'buy' | 'sell' }>();
+
+  // Filter for FOOD_TRADE events in the last 3 ticks
+  for (const event of state.recentEvents) {
+    if (event.type === 'FOOD_TRADE' && currentTick - event.tick <= 3) {
+      // Seller (source) is selling
+      if (event.sourceEntityId) {
+        tradeMap.set(event.sourceEntityId, { tick: event.tick, type: 'sell' });
+      }
+      // Buyer (target) is buying
+      if (event.targetEntityId) {
+        tradeMap.set(event.targetEntityId, { tick: event.tick, type: 'buy' });
+      }
+    }
+  }
+
+  return tradeMap;
+};
+
 // Export the GridViewport type for use in other components
 export type { GridViewport };

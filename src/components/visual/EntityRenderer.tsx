@@ -12,6 +12,7 @@
  * - Mine state rendering (UNDER_CONSTRUCTION, OPERATIONAL, DEPLETED)
  * - Position-aware rendering for animals, farm plots, and mines
  * - Participant teleportation to work locations via POSITION component
+ * - Trade activity indicators for participants (buy/sell food trades)
  * - Hover detection for tooltip display
  * - Memoized for performance with many entities
  */
@@ -33,6 +34,7 @@ import type {
 } from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
+import { useSimulationStore, selectRecentlyTradedParticipants } from '@/lib/state/SimulationStore';
 
 /**
  * Props for the EntityRenderer component.
@@ -197,15 +199,20 @@ export const EntityRenderer = memo(function EntityRenderer({
   // Track mouse position for tooltip positioning
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
+  // Get recently traded participants for visual indicators
+  const recentlyTradedParticipants = useSimulationStore(selectRecentlyTradedParticipants);
+
   /**
    * Calculate positions and visual properties for all entities.
    * Includes life stage for participants, farm state for plots,
-   * and mine state/progress for mines.
+   * mine state/progress for mines, and trade activity status.
    * Memoized to avoid recalculating on every render.
    */
   const entityPositions = useMemo(() => {
     return entities.map((entity) => {
       const mineInfo = getMineInfo(entity);
+      // Check if this participant recently traded food
+      const tradeInfo = recentlyTradedParticipants.get(entity.id);
       return {
         entity,
         position: getEntityPositionFromEntity(entity, gridSize),
@@ -213,9 +220,11 @@ export const EntityRenderer = memo(function EntityRenderer({
         farmState: getFarmState(entity),
         mineState: mineInfo?.state,
         mineProgress: mineInfo?.progress,
+        isTrading: !!tradeInfo,
+        tradeType: tradeInfo?.type,
       };
     });
-  }, [entities, gridSize]);
+  }, [entities, gridSize, recentlyTradedParticipants]);
 
   /**
    * Handle mouse enter on an entity.
@@ -241,7 +250,7 @@ export const EntityRenderer = memo(function EntityRenderer({
   return (
     <>
       {/* Render all entities */}
-      {entityPositions.map(({ entity, position, lifeStage, farmState, mineState, mineProgress }) => (
+      {entityPositions.map(({ entity, position, lifeStage, farmState, mineState, mineProgress, isTrading, tradeType }) => (
         <div
           key={entity.id}
           className="absolute"
@@ -261,6 +270,8 @@ export const EntityRenderer = memo(function EntityRenderer({
             farmState={farmState}
             mineState={mineState}
             mineProgress={mineProgress}
+            isTrading={isTrading}
+            tradeType={tradeType}
           />
         </div>
       ))}

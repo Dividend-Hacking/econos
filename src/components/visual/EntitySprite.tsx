@@ -42,6 +42,11 @@ const ENTITY_COLORS: Record<string, string> = {
 };
 
 /**
+ * Trade type for visual indicator.
+ */
+type TradeType = 'buy' | 'sell';
+
+/**
  * Props for the EntitySprite component.
  */
 interface EntitySpriteProps {
@@ -61,6 +66,10 @@ interface EntitySpriteProps {
   mineState?: MineState;
   /** Construction progress for mines (0-5) */
   mineProgress?: number;
+  /** Whether this entity is currently trading food */
+  isTrading?: boolean;
+  /** Type of trade: 'buy' (acquiring food) or 'sell' (selling food) */
+  tradeType?: TradeType;
 }
 
 /**
@@ -388,6 +397,60 @@ function FarmPlotSprite({
 }
 
 /**
+ * Trade indicator overlay - Shows when a participant is actively trading food.
+ * Displays a small floating icon and glow effect.
+ * - Buy: Cyan glow with coin icon (acquiring food with money)
+ * - Sell: Lime glow with arrow icon (selling food for money)
+ */
+function TradeIndicator({ tradeType, size }: { tradeType: TradeType; size: number }) {
+  // Buy = cyan (money), Sell = lime (food)
+  const color = tradeType === 'buy' ? '#06b6d4' : '#84cc16';
+  const iconSize = Math.max(8, size * 0.4);
+  const offsetX = size - iconSize / 2;
+  const offsetY = -iconSize / 2;
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top: offsetY,
+        left: offsetX,
+        width: iconSize,
+        height: iconSize,
+        zIndex: 10,
+        animation: 'pulse 1s ease-in-out infinite',
+      }}
+    >
+      <svg width={iconSize} height={iconSize} viewBox="0 0 16 16" fill="none">
+        {tradeType === 'buy' ? (
+          // Coin icon for buying (spending money)
+          <>
+            <circle cx="8" cy="8" r="7" fill={color} />
+            <text
+              x="8"
+              y="11"
+              fontSize="9"
+              fill="#000"
+              textAnchor="middle"
+              fontFamily="monospace"
+              fontWeight="bold"
+            >
+              $
+            </text>
+          </>
+        ) : (
+          // Arrow/food icon for selling (providing food)
+          <>
+            <circle cx="8" cy="8" r="7" fill={color} />
+            <polygon points="8,3 12,8 9,8 9,13 7,13 7,8 4,8" fill="#000" />
+          </>
+        )}
+      </svg>
+    </div>
+  );
+}
+
+/**
  * Mine sprite - Concentric squares showing construction progress.
  * 5 layers from light gray (outer) to black (inner center).
  * Each layer represents 1 work-unit of progress (5 total to complete).
@@ -481,7 +544,8 @@ function MineSprite({
 /**
  * EntitySprite - Renders the appropriate sprite for an entity type.
  *
- * Handles life stages for participants and growth states for farm plots.
+ * Handles life stages for participants, growth states for farm plots,
+ * and trade activity indicators for participants.
  * Memoized for performance when rendering many entities.
  */
 export const EntitySprite = memo(function EntitySprite({
@@ -493,6 +557,8 @@ export const EntitySprite = memo(function EntitySprite({
   farmState,
   mineState,
   mineProgress,
+  isTrading = false,
+  tradeType,
 }: EntitySpriteProps) {
   // Determine color based on entity type and life stage
   let color = ENTITY_COLORS[type] || '#6b7280';
@@ -506,10 +572,18 @@ export const EntitySprite = memo(function EntitySprite({
     }
   }
 
-  // Common wrapper style with hover glow effect
+  // Trade glow color: cyan for buying, lime for selling
+  const tradeGlowColor = tradeType === 'buy' ? '#06b6d4' : '#84cc16';
+
+  // Common wrapper style with hover glow effect and trade glow
   const wrapperStyle: React.CSSProperties = {
     display: 'inline-block',
-    filter: isHovered ? `drop-shadow(0 0 8px ${color})` : 'none',
+    position: 'relative',
+    filter: isTrading
+      ? `drop-shadow(0 0 6px ${tradeGlowColor}) drop-shadow(0 0 12px ${tradeGlowColor})`
+      : isHovered
+        ? `drop-shadow(0 0 8px ${color})`
+        : 'none',
     transition: 'filter 0.15s ease',
   };
 
@@ -561,6 +635,10 @@ export const EntitySprite = memo(function EntitySprite({
   return (
     <div style={wrapperStyle} className={className}>
       {renderSprite()}
+      {/* Show trade indicator for participants who are actively trading food */}
+      {isTrading && tradeType && type === 'PARTICIPANT' && (
+        <TradeIndicator tradeType={tradeType} size={size} />
+      )}
     </div>
   );
 });

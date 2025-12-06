@@ -364,6 +364,22 @@ export class MarketSystem implements System {
             },
           });
 
+          // Emit FOOD_TRADE event for nutritional resources (for visibility in event log and visual indicators)
+          if (this.isNutritionalResource(resource)) {
+            this.engine.eventBus.emit('FOOD_TRADE', tick, {
+              sourceEntityId: sellOrder.sellerId,
+              targetEntityId: buyOrder.buyerId,
+              data: {
+                resource,
+                quantity: tradeQuantity,
+                price: tradePrice,
+                totalValue: totalCost,
+                sellerId: sellOrder.sellerId,
+                buyerId: buyOrder.buyerId,
+              },
+            });
+          }
+
           // If buy order fulfilled, move to next buyer
           if (buyOrder.quantity <= 0) break;
         }
@@ -427,6 +443,15 @@ export class MarketSystem implements System {
 
     // Keep some production inputs
     return 1;
+  }
+
+  /**
+   * Checks if a resource is a nutritional (food) resource.
+   * Used to emit FOOD_TRADE events for visibility in the event log.
+   */
+  private isNutritionalResource(resourceName: string): boolean {
+    const foodResources = this.engine.config.resources.grown.filter((r) => r.isNutritional);
+    return foodResources.some((f) => f.name === resourceName);
   }
 
   /**

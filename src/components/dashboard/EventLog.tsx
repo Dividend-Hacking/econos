@@ -48,6 +48,7 @@ const eventTypeConfig: Record<
   // Trading
   TRANSACTION: { color: 'text-blue-400', label: 'TRANS' },
   MARKET_TRADE: { color: 'text-cyan-400', label: 'TRADE' },
+  FOOD_TRADE: { color: 'text-lime-400', label: 'FOOD$' },
 
   // Banking
   DEPOSIT: { color: 'text-green-300', label: 'DEP' },
@@ -107,6 +108,8 @@ function formatEventMessage(event: SimulationEvent): string {
       return `${data.type}: $${Number(data.amount).toFixed(2)}`;
     case 'MARKET_TRADE':
       return `${data.action} ${data.quantity} ${data.resource} @ $${data.price}`;
+    case 'FOOD_TRADE':
+      return `${Number(data.quantity).toFixed(1)} ${data.resource} @ $${Number(data.price).toFixed(2)}`;
     case 'TAX_COLLECTED':
       return `Collected $${Number(data.amount).toFixed(2)}`;
     case 'STIMULUS_DISTRIBUTED':
