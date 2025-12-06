@@ -695,7 +695,7 @@ export class ShelterSystem implements System {
   /**
    * Starts construction of a new shelter entity at the specified position.
    * The shelter starts with constructionProgress=0 and requires 3 ticks to complete.
-   * Uses directional offset to spread shelters around work centers.
+   * Shelters are placed EXACTLY at the farm/mine position - no offsets.
    */
   private startShelterConstruction(
     tick: Tick,
@@ -704,43 +704,9 @@ export class ShelterSystem implements System {
   ): void {
     const shelter = this.engine.entityManager.create('SHELTER', tick);
 
-    // Find nearest existing shelter to offset away from it
-    // This spreads shelters around work centers instead of stacking them
-    const shelters = this.engine.entityManager.getByType('SHELTER');
-    let nearestShelterPos: { x: number; y: number } | null = null;
-    let nearestDist = Infinity;
-
-    for (const existingShelter of shelters) {
-      const shelterComp = existingShelter.getComponent<ShelterComponent>('SHELTER');
-      if (shelterComp) {
-        const dx = nearPosition.x - shelterComp.position.x;
-        const dy = nearPosition.y - shelterComp.position.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < nearestDist) {
-          nearestDist = dist;
-          nearestShelterPos = shelterComp.position;
-        }
-      }
-    }
-
-    let offsetX = 0;
-    let offsetY = 0;
-    if (nearestShelterPos && nearestDist < 300) {
-      // Offset away from nearest shelter to create spread around work center
-      const dx = nearPosition.x - nearestShelterPos.x;
-      const dy = nearPosition.y - nearestShelterPos.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      offsetX = (dx / dist) * 80; // 80px offset away from existing shelter
-      offsetY = (dy / dist) * 80;
-    } else {
-      // No nearby shelter - place directly at work location (no offset)
-      // Position is already optimal (farm, mine, or existing shelter)
-      offsetX = 0;
-      offsetY = 0;
-    }
-
-    const x = nearPosition.x + offsetX;
-    const y = nearPosition.y + offsetY;
+    // Place shelter EXACTLY at the farm/mine position - no offsets
+    const x = nearPosition.x;
+    const y = nearPosition.y;
 
     // Clamp to grid bounds
     const padding = 100;
