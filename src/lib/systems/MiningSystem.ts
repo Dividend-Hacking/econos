@@ -140,8 +140,13 @@ export class MiningSystem implements System {
   /**
    * Assigns mining-skilled participants to mines.
    * If no mine is available, starts digging a new one.
+   * Safety-first: Don't assign workers if enemies exist on the map.
    */
   private assignMiners(tick: Tick): void {
+    // Safety first: Don't assign workers to mines while enemies exist
+    const enemies = this.engine.entityManager.getByType('ENEMY');
+    if (enemies.length > 0) return;
+
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
     const mines = this.engine.entityManager.getByType('MINE');
 

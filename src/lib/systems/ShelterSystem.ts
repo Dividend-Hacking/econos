@@ -390,41 +390,34 @@ export class ShelterSystem implements System {
 
   /**
    * Releases participants from shelters when the area is safe.
-   * Participants leave when no enemies are within safe range.
+   * Safety-first: Only release when NO enemies exist on the map.
+   * This prevents participants from leaving shelter protection prematurely.
    */
   private releaseParticipantsFromShelters(tick: Tick): void {
-    const shelters = this.engine.entityManager.getByType('SHELTER');
     const enemies = this.engine.entityManager.getByType('ENEMY');
 
-    // If no enemies at all, release everyone
-    const noEnemies = enemies.length === 0;
+    // Safety first: Don't release anyone while ANY enemy exists on the map
+    if (enemies.length > 0) return;
+
+    const shelters = this.engine.entityManager.getByType('SHELTER');
 
     for (const shelter of shelters) {
       const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
       if (!shelterComp || shelterComp.occupantIds.length === 0) continue;
 
-      // Check if shelter area is safe
-      let isSafe = noEnemies;
+      // Release all occupants - it's safe (no enemies on map)
+      const occupantsToRelease = [...shelterComp.occupantIds];
 
-      if (!noEnemies) {
-        isSafe = !this.isShelterInDanger(shelterComp.position, enemies);
-      }
+      for (const occupantId of occupantsToRelease) {
+        shelterComp.removeOccupant(occupantId);
+        this.shelteredParticipants.delete(occupantId);
 
-      if (isSafe) {
-        // Release all occupants
-        const occupantsToRelease = [...shelterComp.occupantIds];
-
-        for (const occupantId of occupantsToRelease) {
-          shelterComp.removeOccupant(occupantId);
-          this.shelteredParticipants.delete(occupantId);
-
-          // Clear work location so participant can resume normal activities
-          const participant = this.engine.entityManager.get(occupantId);
-          if (participant) {
-            const position = participant.getComponent<PositionComponent>('POSITION');
-            if (position) {
-              position.clearWorkLocation();
-            }
+        // Clear work location so participant can resume normal activities
+        const participant = this.engine.entityManager.get(occupantId);
+        if (participant) {
+          const position = participant.getComponent<PositionComponent>('POSITION');
+          if (position) {
+            position.clearWorkLocation();
           }
         }
       }

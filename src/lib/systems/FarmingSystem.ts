@@ -133,8 +133,13 @@ export class FarmingSystem implements System {
   /**
    * Assigns workers to farms and creates new farms if food supply is low.
    * Anyone productive can farm, prioritized by farming skill.
+   * Safety-first: Don't assign workers if enemies exist on the map.
    */
   private assignFarmersAndCreateFarms(tick: Tick): void {
+    // Safety first: Don't assign workers to farms while enemies exist
+    const enemies = this.engine.entityManager.getByType('ENEMY');
+    if (enemies.length > 0) return;
+
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
     const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
 
