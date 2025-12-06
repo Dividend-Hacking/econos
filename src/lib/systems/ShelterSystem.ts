@@ -2,11 +2,12 @@
  * ShelterSystem - Manages shelter construction and participant protection.
  *
  * Shelter behavior:
- * 1. When enemies approach (within danger range), participants seek shelter
- * 2. Shelters cost 50 Stone + 25 Iron to build
- * 3. Each shelter can house up to 20 people
- * 4. Participants in shelters are protected from enemy attacks
- * 5. When no enemies are nearby, participants leave shelters to resume work
+ * 1. Shelters cost 50 Stone + 25 Iron to START building
+ * 2. Shelters require 3 ticks of work by a single builder to complete
+ * 3. Only OPERATIONAL shelters (progress >= 3) provide protection
+ * 4. Protection is radius-based: participants within 200px of an operational shelter are safe
+ * 5. Participants don't need to be "inside" - they can work while protected by proximity
+ * 6. When enemies approach, participants move toward nearest operational shelter
  *
  * The system encourages mining (for Stone and Iron) to build defenses,
  * creating an economic loop: mine resources → build shelters → survive → grow population.
@@ -39,6 +40,10 @@ interface ShelterConfig {
   safeRange: number;
   /** Grid size for positioning */
   gridSize: number;
+  /** Ticks required to complete shelter construction */
+  constructionTicks: number;
+  /** Protection radius for operational shelters */
+  protectionRadius: number;
 }
 
 /**
@@ -53,15 +58,17 @@ export class ShelterSystem implements System {
 
   /** Configuration for shelter mechanics */
   private config: ShelterConfig = {
-    stoneCost: 50,        // Stone needed to build
-    ironCost: 25,         // Iron needed to build
-    capacity: 20,         // Max 20 people per shelter
-    dangerRange: 200,     // Flee when enemy within 200px
-    safeRange: 300,       // Leave shelter when no enemy within 300px
-    gridSize: 3000,       // Map size for positioning
+    stoneCost: 50,            // Stone needed to start building
+    ironCost: 25,             // Iron needed to start building
+    capacity: 20,             // Max 20 people per shelter (for tracking)
+    dangerRange: 200,         // Flee when enemy within 200px
+    safeRange: 300,           // Leave shelter when no enemy within 300px
+    gridSize: 3000,           // Map size for positioning
+    constructionTicks: 3,     // 3 ticks of work to complete a shelter
+    protectionRadius: 200,    // Protection radius for operational shelters
   };
 
-  /** Track participants currently in shelters */
+  /** Track participants currently in shelters (legacy - kept for compatibility) */
   private shelteredParticipants: Set<string> = new Set();
 
   /**
@@ -73,22 +80,119 @@ export class ShelterSystem implements System {
 
   /**
    * Updates the system for one tick.
-   * Manages shelter assignment and construction.
+   * Manages shelter construction progress and participant safety.
    */
   update(tick: Tick): void {
-    // 1. Check if any participants are in danger and need shelter
+    // 1. Progress construction on incomplete shelters (builders work)
+    this.progressConstruction(tick);
+
+    // 2. Move endangered participants toward operational shelters
     this.assignParticipantsToShelters(tick);
 
-    // 2. Check if sheltered participants can safely leave
+    // 3. Check if sheltered participants can safely leave
     this.releaseParticipantsFromShelters(tick);
 
-    // 3. Build new shelters if population needs more protection
+    // 4. Start new shelters if population needs more protection
     this.processShelterConstruction(tick);
   }
 
   /**
-   * Assigns endangered participants to nearby shelters.
-   * Participants flee when an enemy is within danger range.
+   * Progress construction on incomplete shelters.
+   * Builders assigned to shelters add 1 progress per tick.
+   */
+  private progressConstruction(tick: Tick): void {
+    const shelters = this.engine.entityManager.getByType('SHELTER');
+
+    for (const shelter of shelters) {
+      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
+      if (!shelterComp) continue;
+
+      // Skip already operational shelters
+      if (shelterComp.isOperational()) continue;
+
+      // Check if builder is still valid (alive and productive)
+      if (shelterComp.builderId) {
+        const builder = this.engine.entityManager.get(shelterComp.builderId);
+        if (builder) {
+          const lifespan = builder.getComponent<LifespanComponent>('LIFESPAN');
+          if (lifespan && !lifespan.shouldDie() && lifespan.isProductive()) {
+            // Builder works on shelter - add 1 progress
+            const wasIncomplete = !shelterComp.isOperational();
+            shelterComp.addConstruction();
+
+            // Emit event when construction completes
+            if (wasIncomplete && shelterComp.isOperational()) {
+              this.engine.eventBus.emit('SHELTER_BUILT', tick, {
+                sourceEntityId: shelterComp.builderId,
+                targetEntityId: shelter.id,
+                data: {
+                  builderId: shelterComp.builderId,
+                  shelterId: shelter.id,
+                  position: shelterComp.position,
+                  capacity: shelterComp.capacity,
+                  message: 'Shelter construction complete!',
+                },
+              });
+            }
+            continue;
+          }
+        }
+
+        // Builder is invalid - clear assignment so a new builder can take over
+        shelterComp.builderId = null;
+      }
+
+      // No builder assigned - find a new one
+      this.assignBuilderToShelter(shelterComp, shelter.id);
+    }
+  }
+
+  /**
+   * Assigns an available builder to an incomplete shelter.
+   */
+  private assignBuilderToShelter(shelterComp: ShelterComponent, shelterId: string): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+
+    // Find nearest productive participant not already building
+    let nearestBuilder: { id: string; distance: number } | null = null;
+
+    for (const participant of participants) {
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+      if (!lifespan || lifespan.shouldDie() || !lifespan.isProductive()) continue;
+
+      // Check if already building another shelter
+      const shelters = this.engine.entityManager.getByType('SHELTER');
+      let isBuilding = false;
+      for (const s of shelters) {
+        const comp = s.getComponent<ShelterComponent>('SHELTER');
+        if (comp && comp.builderId === participant.id) {
+          isBuilding = true;
+          break;
+        }
+      }
+      if (isBuilding) continue;
+
+      // Calculate distance to shelter
+      const position = participant.getComponent<PositionComponent>('POSITION');
+      const pos = position ? { x: position.x, y: position.y } : { x: 0, y: 0 };
+      const dx = pos.x - shelterComp.position.x;
+      const dy = pos.y - shelterComp.position.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+
+      if (!nearestBuilder || distance < nearestBuilder.distance) {
+        nearestBuilder = { id: participant.id, distance };
+      }
+    }
+
+    if (nearestBuilder) {
+      shelterComp.builderId = nearestBuilder.id;
+    }
+  }
+
+  /**
+   * Assigns endangered participants to nearby operational shelters.
+   * Participants move toward the nearest operational shelter when in danger.
+   * Protection is radius-based - participants within 200px of a shelter are safe.
    */
   private assignParticipantsToShelters(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -98,8 +202,8 @@ export class ShelterSystem implements System {
     // No enemies means no danger
     if (enemies.length === 0) return;
 
-    // Get all shelters with available space
-    const availableShelters: Array<{
+    // Get all OPERATIONAL shelters (only these provide protection)
+    const operationalShelters: Array<{
       id: string;
       comp: ShelterComponent;
       position: { x: number; y: number };
@@ -107,8 +211,8 @@ export class ShelterSystem implements System {
 
     for (const shelter of shelters) {
       const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
-      if (shelterComp && shelterComp.hasSpace()) {
-        availableShelters.push({
+      if (shelterComp && shelterComp.isOperational()) {
+        operationalShelters.push({
           id: shelter.id,
           comp: shelterComp,
           position: shelterComp.position,
@@ -116,85 +220,67 @@ export class ShelterSystem implements System {
       }
     }
 
+    // No operational shelters - no protection available
+    if (operationalShelters.length === 0) return;
+
     // Check each participant for danger
     for (const participant of participants) {
-      // Skip if already sheltered
-      if (this.shelteredParticipants.has(participant.id)) continue;
-
       // Skip dead participants
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
-      if (!lifespan || lifespan.stage === 'DEAD') continue;
+      if (!lifespan || lifespan.shouldDie()) continue;
 
       // Get participant position
       const position = participant.getComponent<PositionComponent>('POSITION');
-      const pos = position?.getDisplayPosition() || {
+      const pos = position ? { x: position.x, y: position.y } : {
         x: this.engine.random.nextInt(0, this.config.gridSize),
         y: this.engine.random.nextInt(0, this.config.gridSize),
       };
+
+      // Check if already within protection radius of any operational shelter
+      const isAlreadyProtected = this.isPositionProtectedByShelter(pos.x, pos.y, operationalShelters);
+      if (isAlreadyProtected) {
+        this.shelteredParticipants.add(participant.id);
+        continue;
+      }
 
       // Check if any enemy is within danger range
       const isInDanger = this.isPositionInDanger(pos.x, pos.y, enemies);
 
       if (isInDanger) {
-        // Find nearest shelter with space
-        const nearestShelter = this.findNearestShelter(pos, availableShelters);
+        // Find nearest operational shelter
+        const nearestShelter = this.findNearestOperationalShelter(pos, operationalShelters);
 
         if (nearestShelter) {
-          // Add participant to shelter
-          if (nearestShelter.comp.addOccupant(participant.id)) {
-            this.shelteredParticipants.add(participant.id);
-
-            // Update participant position to shelter
-            this.updateParticipantPosition(participant, nearestShelter.id, nearestShelter.position);
-
-            this.engine.eventBus.emit('PARTICIPANT_SHELTERED', tick, {
-              sourceEntityId: participant.id,
-              targetEntityId: nearestShelter.id,
-              data: {
-                participantId: participant.id,
-                shelterId: nearestShelter.id,
-                position: nearestShelter.position,
-              },
-            });
-
-            // Update available shelter capacity tracking
-            if (!nearestShelter.comp.hasSpace()) {
-              const index = availableShelters.indexOf(nearestShelter);
-              if (index > -1) {
-                availableShelters.splice(index, 1);
-              }
-            }
-          }
+          // Move participant toward shelter (within protection radius)
+          this.moveParticipantTowardShelter(participant, nearestShelter, tick);
         }
+      } else {
+        // Not in danger and not protected - remove from sheltered set
+        this.shelteredParticipants.delete(participant.id);
       }
     }
   }
 
   /**
-   * Checks if a position is within danger range of any enemy.
+   * Checks if a position is within the protection radius of any operational shelter.
    */
-  private isPositionInDanger(
+  private isPositionProtectedByShelter(
     x: number,
     y: number,
-    enemies: ReturnType<typeof this.engine.entityManager.getByType>
+    shelters: Array<{ id: string; comp: ShelterComponent; position: { x: number; y: number } }>
   ): boolean {
-    for (const enemy of enemies) {
-      const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
-      if (!enemyComp) continue;
-
-      const distance = enemyComp.distanceTo(x, y);
-      if (distance <= this.config.dangerRange) {
+    for (const shelter of shelters) {
+      if (shelter.comp.isPositionProtected(x, y)) {
         return true;
       }
     }
-
     return false;
   }
 
   /**
-   * Finds the nearest shelter with available space.
+   * Finds the nearest operational shelter to a position.
    */
-  private findNearestShelter(
+  private findNearestOperationalShelter(
     pos: { x: number; y: number },
     shelters: Array<{ id: string; comp: ShelterComponent; position: { x: number; y: number } }>
   ): { id: string; comp: ShelterComponent; position: { x: number; y: number } } | null {
@@ -216,12 +302,12 @@ export class ShelterSystem implements System {
   }
 
   /**
-   * Updates a participant's position to their shelter location.
+   * Moves a participant toward a shelter to get within protection radius.
    */
-  private updateParticipantPosition(
+  private moveParticipantTowardShelter(
     participant: any,
-    shelterId: string,
-    shelterPosition: { x: number; y: number }
+    shelter: { id: string; comp: ShelterComponent; position: { x: number; y: number } },
+    tick: Tick
   ): void {
     let position = participant.getComponent<PositionComponent>('POSITION');
     if (!position) {
@@ -230,7 +316,62 @@ export class ShelterSystem implements System {
       this.engine.entityManager.indexComponent(participant.id, 'POSITION');
     }
 
-    position.setWorkLocation(shelterId, shelterPosition);
+    // Calculate position just inside protection radius
+    const currentPos = { x: position.x, y: position.y };
+    const dx = shelter.position.x - currentPos.x;
+    const dy = shelter.position.y - currentPos.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+
+    // If already at shelter, stay there
+    if (distance <= this.config.protectionRadius) {
+      this.shelteredParticipants.add(participant.id);
+      return;
+    }
+
+    // Move toward shelter - place just inside protection radius
+    const targetDistance = this.config.protectionRadius * 0.8; // Stay well inside radius
+    const ratio = targetDistance / distance;
+    const targetX = shelter.position.x - dx * ratio;
+    const targetY = shelter.position.y - dy * ratio;
+
+    position.setWorkLocation(shelter.id, { x: targetX, y: targetY });
+    this.shelteredParticipants.add(participant.id);
+
+    // Track in shelter's occupant list for capacity tracking
+    if (shelter.comp.hasSpace()) {
+      shelter.comp.addOccupant(participant.id);
+    }
+
+    this.engine.eventBus.emit('PARTICIPANT_SHELTERED', tick, {
+      sourceEntityId: participant.id,
+      targetEntityId: shelter.id,
+      data: {
+        participantId: participant.id,
+        shelterId: shelter.id,
+        position: { x: targetX, y: targetY },
+      },
+    });
+  }
+
+  /**
+   * Checks if a position is within danger range of any enemy.
+   */
+  private isPositionInDanger(
+    x: number,
+    y: number,
+    enemies: ReturnType<typeof this.engine.entityManager.getByType>
+  ): boolean {
+    for (const enemy of enemies) {
+      const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
+      if (!enemyComp) continue;
+
+      const distance = enemyComp.distanceTo(x, y);
+      if (distance <= this.config.dangerRange) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -298,11 +439,12 @@ export class ShelterSystem implements System {
   }
 
   /**
-   * Builds new shelters when population needs protection.
-   * Shelters are built when:
+   * Starts new shelter construction when population needs protection.
+   * Only starts construction - completion happens in progressConstruction().
+   * Shelters are started when:
    * - There are enemies present
-   * - Not enough shelter capacity for the population
-   * - Someone has enough resources (50 Stone + 25 Iron)
+   * - Not enough OPERATIONAL shelter capacity for the population
+   * - Someone has enough resources (50 Stone + 25 Iron) and isn't already building
    */
   private processShelterConstruction(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -312,26 +454,44 @@ export class ShelterSystem implements System {
     // No need for shelters if no enemies
     if (enemies.length === 0) return;
 
-    // Calculate total shelter capacity
-    let totalCapacity = 0;
+    // Calculate total OPERATIONAL shelter capacity (only completed shelters count)
+    let operationalCapacity = 0;
+    let sheltersUnderConstruction = 0;
     for (const shelter of shelters) {
       const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
       if (shelterComp) {
-        totalCapacity += shelterComp.capacity;
+        if (shelterComp.isOperational()) {
+          operationalCapacity += shelterComp.capacity;
+        } else {
+          sheltersUnderConstruction++;
+        }
       }
     }
 
     // Check if we need more shelter capacity
     const population = participants.length;
-    const capacityNeeded = population - totalCapacity;
+    const capacityNeeded = population - operationalCapacity;
 
-    // Only build if we need capacity for at least 5 people
+    // Only start new construction if we need capacity for at least 5 people
+    // and don't already have too many shelters under construction
     if (capacityNeeded < 5) return;
+    if (sheltersUnderConstruction >= 2) return; // Limit concurrent construction
 
-    // Find a participant with enough resources to build
+    // Find a participant with enough resources to build who isn't already building
     for (const participant of participants) {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
       if (!lifespan || !lifespan.isProductive()) continue;
+
+      // Check if already building a shelter
+      let isAlreadyBuilding = false;
+      for (const s of shelters) {
+        const comp = s.getComponent<ShelterComponent>('SHELTER');
+        if (comp && comp.builderId === participant.id) {
+          isAlreadyBuilding = true;
+          break;
+        }
+      }
+      if (isAlreadyBuilding) continue;
 
       const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
       if (!inventory) continue;
@@ -339,31 +499,32 @@ export class ShelterSystem implements System {
       const stoneAmount = inventory.getQuantity('Stone');
       const ironAmount = inventory.getQuantity('Iron');
 
-      // Check if has enough resources
+      // Check if has enough resources to START construction
       if (stoneAmount >= this.config.stoneCost && ironAmount >= this.config.ironCost) {
-        // Consume resources
+        // Consume resources upfront
         inventory.remove('Stone', this.config.stoneCost);
         inventory.remove('Iron', this.config.ironCost);
 
-        // Build shelter near this participant
+        // Start shelter construction near this participant
         const position = participant.getComponent<PositionComponent>('POSITION');
-        const builderPos = position?.getDisplayPosition() || {
+        const builderPos = position ? { x: position.x, y: position.y } : {
           x: this.engine.random.nextInt(200, this.config.gridSize - 200),
           y: this.engine.random.nextInt(200, this.config.gridSize - 200),
         };
 
-        this.createShelter(tick, builderPos, participant.id);
+        this.startShelterConstruction(tick, builderPos, participant.id);
 
-        // Only build one shelter per tick to spread construction
+        // Only start one shelter per tick to spread construction
         return;
       }
     }
   }
 
   /**
-   * Creates a new shelter entity at the specified position.
+   * Starts construction of a new shelter entity at the specified position.
+   * The shelter starts with constructionProgress=0 and requires 3 ticks to complete.
    */
-  private createShelter(
+  private startShelterConstruction(
     tick: Tick,
     nearPosition: { x: number; y: number },
     builderId: string
@@ -380,24 +541,28 @@ export class ShelterSystem implements System {
     const clampedX = Math.max(padding, Math.min(this.config.gridSize - padding, x));
     const clampedY = Math.max(padding, Math.min(this.config.gridSize - padding, y));
 
+    // Create shelter with progress=0 (under construction)
     const shelterComponent = new ShelterComponent(clampedX, clampedY, this.config.capacity);
+    shelterComponent.builderId = builderId; // Assign builder
+    shelterComponent.constructionProgress = 0; // Start at 0 progress
     shelter.addComponent(shelterComponent);
     shelter.name = `Shelter ${shelter.id.slice(-6)}`;
 
     this.engine.entityManager.indexComponent(shelter.id, 'SHELTER');
 
-    this.engine.eventBus.emit('SHELTER_BUILT', tick, {
+    // Emit construction started event (not SHELTER_BUILT - that comes when complete)
+    this.engine.eventBus.emit('SHELTER_CONSTRUCTION_STARTED', tick, {
       sourceEntityId: builderId,
       targetEntityId: shelter.id,
       data: {
         builderId,
         shelterId: shelter.id,
         position: { x: clampedX, y: clampedY },
-        capacity: this.config.capacity,
         cost: {
           Stone: this.config.stoneCost,
           Iron: this.config.ironCost,
         },
+        ticksRequired: this.config.constructionTicks,
       },
     });
   }

@@ -11,7 +11,7 @@
  * creating natural pressure on the economy to build shelters for protection.
  */
 
-import type { Tick, EntityId } from '@/types';
+import type { Tick } from '@/types';
 import type { System, SimulationEngine } from '@/lib/engine/SimulationEngine';
 import { SYSTEM_PRIORITIES } from './index';
 import {
@@ -169,7 +169,7 @@ export class EnemySystem implements System {
    * Moves all enemies toward their nearest valid target.
    * Enemies pursue the closest participant not currently in a shelter.
    */
-  private moveEnemies(tick: Tick): void {
+  private moveEnemies(_tick: Tick): void {
     const enemies = this.engine.entityManager.getByType('ENEMY');
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
 
@@ -201,44 +201,55 @@ export class EnemySystem implements System {
   }
 
   /**
-   * Gets all participants that are valid targets (not in shelters).
-   * Returns array of participant IDs and their positions.
+   * Gets all participants that are valid targets (not protected by shelters).
+   * Protection is radius-based: participants within 200px of an OPERATIONAL shelter are safe.
+   * Returns array of participant IDs and their positions, prioritizing unprotected targets.
    */
   private getValidTargets(
     participants: ReturnType<typeof this.engine.entityManager.getByType>
   ): Array<{ id: string; position: { x: number; y: number } }> {
     const targets: Array<{ id: string; position: { x: number; y: number } }> = [];
 
-    // Get all shelters to check occupancy
+    // Get all OPERATIONAL shelters for radius-based protection check
     const shelters = this.engine.entityManager.getByType('SHELTER');
-    const shelteredIds = new Set<string>();
+    const operationalShelters: Array<{ position: { x: number; y: number }; radius: number }> = [];
 
     for (const shelter of shelters) {
       const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
-      if (shelterComp) {
-        for (const occupantId of shelterComp.occupantIds) {
-          shelteredIds.add(occupantId);
-        }
+      // Only operational shelters provide protection
+      if (shelterComp && shelterComp.isOperational()) {
+        operationalShelters.push({
+          position: shelterComp.position,
+          radius: shelterComp.protectionRadius,
+        });
       }
     }
 
-    // Find all participants not in shelters
+    // Find all participants not protected by any operational shelter
     for (const participant of participants) {
-      // Skip if in a shelter
-      if (shelteredIds.has(participant.id)) continue;
-
-      // Skip if not alive/productive
+      // Skip if not alive (dead when shouldDie() is true)
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
-      if (!lifespan || lifespan.stage === 'DEAD') continue;
+      if (!lifespan || lifespan.shouldDie()) continue;
 
-      // Get position - use work location or random position if none
+      // Get participant position
       const position = participant.getComponent<PositionComponent>('POSITION');
-      const pos = position?.getDisplayPosition() || {
+      const pos = position ? { x: position.x, y: position.y } : {
         x: this.engine.random.nextInt(0, this.config.gridSize),
         y: this.engine.random.nextInt(0, this.config.gridSize),
       };
 
-      targets.push({ id: participant.id, position: pos });
+      // Check if within protection radius of ANY operational shelter
+      const isProtected = operationalShelters.some(shelter => {
+        const dx = pos.x - shelter.position.x;
+        const dy = pos.y - shelter.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        return distance <= shelter.radius;
+      });
+
+      // Only add unprotected participants as valid targets
+      if (!isProtected) {
+        targets.push({ id: participant.id, position: pos });
+      }
     }
 
     return targets;
@@ -288,7 +299,7 @@ export class EnemySystem implements System {
 
       // Check if target is still valid (not sheltered, alive)
       const position = target.getComponent<PositionComponent>('POSITION');
-      const targetPos = position?.getDisplayPosition() || { x: 0, y: 0 };
+      const targetPos = position ? { x: position.x, y: position.y } : { x: 0, y: 0 };
 
       // Calculate distance to target
       const distance = enemyComp.distanceTo(targetPos.x, targetPos.y);
@@ -312,9 +323,9 @@ export class EnemySystem implements System {
     const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
     if (!lifespan) return;
 
-    // Mark participant as dead
-    lifespan.currentTick = lifespan.maxTicks; // Force death
-    lifespan.stage = 'DEAD';
+    // Mark participant as dead by setting age past maxAge
+    lifespan.age = lifespan.maxAge + 1;
+    lifespan.health = 0;
 
     this.engine.eventBus.emit('ENEMY_ATTACK', tick, {
       sourceEntityId: enemyId,
@@ -363,7 +374,7 @@ export class EnemySystem implements System {
         const { enemy } = enemiesWithDistance[i];
         this.engine.entityManager.queueRemoval(enemy.id);
 
-        this.engine.eventBus.emit('ENEMY_KILLED', tick, {
+        this.engine.eventBus.emit('ENEMY_DESPAWN', tick, {
           targetEntityId: enemy.id,
           data: {
             enemyId: enemy.id,

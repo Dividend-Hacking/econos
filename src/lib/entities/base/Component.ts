@@ -1432,9 +1432,9 @@ export class EnemyComponent extends Component {
 /**
  * ShelterComponent - Protective structure for participants.
  *
- * Shelters are built using 50 Stone + 25 Iron and can house up to 20 people.
- * Participants flee to shelters when enemies are within danger range (~200px).
- * While sheltered, participants are immune to enemy attacks.
+ * Shelters are built using 50 Stone + 25 Iron and require 3 ticks to construct.
+ * Participants within 200px of an operational shelter are protected from enemies.
+ * Protection is radius-based - participants don't need to be "inside" the shelter.
  */
 export class ShelterComponent extends Component {
   readonly type = 'SHELTER' as const;
@@ -1442,11 +1442,20 @@ export class ShelterComponent extends Component {
   /** Position on the visual grid */
   position: { x: number; y: number };
 
-  /** Maximum number of occupants */
+  /** Maximum number of occupants (for capacity tracking) */
   capacity: number;
 
   /** IDs of participants currently sheltered */
   occupantIds: string[] = [];
+
+  /** Construction progress (0-3 ticks). Shelter is operational when >= 3. */
+  constructionProgress: number = 0;
+
+  /** ID of the participant currently building this shelter (null if none or complete) */
+  builderId: string | null = null;
+
+  /** Protection radius in pixels. Participants within this range are protected. */
+  readonly protectionRadius: number = 200;
 
   /**
    * Creates a new ShelterComponent.
@@ -1459,6 +1468,38 @@ export class ShelterComponent extends Component {
     super();
     this.position = { x, y };
     this.capacity = capacity;
+  }
+
+  /**
+   * Checks if the shelter is fully constructed and operational.
+   * Only operational shelters provide protection to nearby participants.
+   */
+  isOperational(): boolean {
+    return this.constructionProgress >= 3;
+  }
+
+  /**
+   * Adds one tick of construction progress.
+   * Returns true if progress was added, false if already complete.
+   */
+  addConstruction(): boolean {
+    if (this.constructionProgress >= 3) return false;
+    this.constructionProgress++;
+    if (this.constructionProgress >= 3) {
+      this.builderId = null; // Clear builder when complete
+    }
+    return true;
+  }
+
+  /**
+   * Checks if a position is within the shelter's protection radius.
+   * Only works for operational shelters.
+   */
+  isPositionProtected(x: number, y: number): boolean {
+    if (!this.isOperational()) return false;
+    const dx = x - this.position.x;
+    const dy = y - this.position.y;
+    return Math.sqrt(dx * dx + dy * dy) <= this.protectionRadius;
   }
 
   /**
@@ -1516,12 +1557,17 @@ export class ShelterComponent extends Component {
       position: { ...this.position },
       capacity: this.capacity,
       occupantIds: [...this.occupantIds],
+      constructionProgress: this.constructionProgress,
+      builderId: this.builderId,
+      protectionRadius: this.protectionRadius,
     };
   }
 
   clone(): ShelterComponent {
     const copy = new ShelterComponent(this.position.x, this.position.y, this.capacity);
     copy.occupantIds = [...this.occupantIds];
+    copy.constructionProgress = this.constructionProgress;
+    copy.builderId = this.builderId;
     return copy;
   }
 }

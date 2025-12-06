@@ -726,7 +726,8 @@ export interface EnemyComponentData extends ComponentData {
 
 /**
  * Shelter component - protective structure for participants.
- * Participants flee to shelters when enemies are nearby.
+ * Shelters require 3 ticks to construct and provide radius-based protection.
+ * Participants within 200px of an operational shelter are protected from enemies.
  */
 export interface ShelterComponentData extends ComponentData {
   type: 'SHELTER';
@@ -736,6 +737,12 @@ export interface ShelterComponentData extends ComponentData {
   capacity: number;
   /** IDs of participants currently sheltered */
   occupantIds: EntityId[];
+  /** Construction progress (0-3 ticks). Shelter is operational when >= 3. */
+  constructionProgress: number;
+  /** ID of the participant currently building this shelter (null if complete) */
+  builderId: EntityId | null;
+  /** Protection radius in pixels */
+  protectionRadius: number;
 }
 
 // =============================================================================

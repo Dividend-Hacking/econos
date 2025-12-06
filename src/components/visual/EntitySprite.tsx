@@ -35,7 +35,7 @@ const ENTITY_COLORS: Record<string, string> = {
   FARM_PLOT: '#84cc16',        // Lime green for farms
   MINE: '#6b7280',             // Gray for mines
   MINE_OPERATIONAL: '#f59e0b', // Amber for operational mines
-  ENEMY: '#ef4444',            // Red for enemies
+  ENEMY: '#991b1b',            // Dark maroon for enemies
   SHELTER: '#3b82f6',          // Blue for shelters
   MINERAL_RESOURCE: '#6b7280', // Gray
   GROWN_RESOURCE: '#22c55e',   // Green
@@ -325,26 +325,32 @@ function AnimalSprite({ color, size }: { color: string; size: number }) {
 }
 
 /**
- * Enemy sprite - Skull/danger icon.
+ * Enemy sprite - Hostile humanoid with weapon.
  * Represents hostile entities that attack participants.
+ * Dark maroon body with grey weapon - menacing appearance.
  */
 function EnemySprite({ color, size }: { color: string; size: number }) {
+  const weaponColor = '#9ca3af'; // Grey for weapon
+  const bootColor = '#92400e';   // Brown for boots
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-      {/* Skull shape */}
-      <rect x="3" y="2" width="10" height="8" rx="2" fill={color} />
-      {/* Left eye */}
-      <rect x="4" y="4" width="3" height="3" fill="#000" />
-      {/* Right eye */}
-      <rect x="9" y="4" width="3" height="3" fill="#000" />
-      {/* Nose hole */}
-      <rect x="7" y="7" width="2" height="2" fill="#000" />
-      {/* Jaw */}
-      <rect x="4" y="10" width="8" height="4" fill={color} />
-      {/* Teeth */}
-      <rect x="5" y="11" width="1" height="2" fill="#000" />
-      <rect x="7" y="11" width="2" height="2" fill="#000" />
-      <rect x="10" y="11" width="1" height="2" fill="#000" />
+      {/* Head */}
+      <rect x="6" y="1" width="4" height="4" fill={color} />
+      {/* Body */}
+      <rect x="5" y="5" width="6" height="6" fill={color} />
+      {/* Left arm holding weapon */}
+      <rect x="2" y="5" width="3" height="5" fill={color} />
+      {/* Right arm */}
+      <rect x="11" y="5" width="2" height="5" fill={color} />
+      {/* Weapon (sword/club) */}
+      <rect x="1" y="2" width="2" height="8" fill={weaponColor} />
+      <rect x="0" y="2" width="4" height="2" fill={weaponColor} />
+      {/* Left leg */}
+      <rect x="5" y="11" width="2" height="4" fill={bootColor} />
+      {/* Right leg */}
+      <rect x="9" y="11" width="2" height="4" fill={bootColor} />
+      {/* Belt/waist detail */}
+      <rect x="5" y="10" width="6" height="1" fill="#000" opacity="0.3" />
     </svg>
   );
 }

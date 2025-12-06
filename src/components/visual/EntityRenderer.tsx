@@ -31,6 +31,7 @@ import type {
   AnimalComponentData,
   MineComponentData,
   PositionComponentData,
+  EnemyComponentData,
 } from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
@@ -179,6 +180,14 @@ function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number)
     const farmComp = entity.components['FARM_PLOT'] as FarmPlotComponentData | undefined;
     if (farmComp?.position) {
       return farmComp.position;
+    }
+  }
+
+  // Enemies have position in their component - needed for smooth movement rendering
+  if (entity.type === 'ENEMY') {
+    const enemyComp = entity.components['ENEMY'] as EnemyComponentData | undefined;
+    if (enemyComp?.position) {
+      return enemyComp.position;
     }
   }
 
