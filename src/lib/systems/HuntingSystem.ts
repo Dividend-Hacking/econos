@@ -20,6 +20,7 @@ import { SYSTEM_PRIORITIES } from './index';
 import {
   InventoryComponent,
   LifespanComponent,
+  NeedsComponent,
   AnimalComponent,
 } from '@/lib/entities/base/Component';
 
@@ -48,13 +49,25 @@ export class HuntingSystem implements System {
 
   /**
    * Default configuration values.
+   * Balanced for sustainable food production with small populations.
    */
   private config: HuntingConfig = {
-    maxAnimals: 20,
-    spawnChance: 0.15,      // 15% chance per tick to spawn when below max
-    huntSuccessChance: 0.3, // 30% chance for a hunt attempt to succeed
+    maxAnimals: 30,         // More animals available for hunting
+    spawnChance: 0.25,      // 25% chance per tick to spawn when below max (faster respawn)
+    huntSuccessChance: 0.4, // 40% chance for a hunt attempt to succeed
     gridSize: 3000,         // Match the visual grid size
   };
+
+  /**
+   * Hunt attempt chance when hungry (nutrition < 50).
+   * Hungry participants prioritize hunting.
+   */
+  private hungryHuntAttemptChance = 0.8;
+
+  /**
+   * Hunt attempt chance when well-fed (nutrition >= 50).
+   */
+  private wellFedHuntAttemptChance = 0.3;
 
   /**
    * Initializes the system with engine references.
@@ -122,7 +135,7 @@ export class HuntingSystem implements System {
 
   /**
    * Processes hunting attempts by productive participants.
-   * Each productive participant has a chance to hunt an animal.
+   * Hungry participants are more likely to hunt (food prioritization).
    */
   private processHunting(tick: Tick): void {
     const animals = this.engine.entityManager.getByType('ANIMAL');
@@ -138,9 +151,12 @@ export class HuntingSystem implements System {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
       if (!lifespan || !lifespan.isProductive()) continue;
 
-      // Each productive participant has a small chance to attempt hunting
-      // We make this chance lower so not everyone hunts every tick
-      const huntAttemptChance = 0.2; // 20% chance to even try hunting
+      // Check hunger level to determine hunt priority
+      // Hungry participants (nutrition < 50) are much more likely to hunt
+      const needs = participant.getComponent<NeedsComponent>('NEEDS');
+      const isHungry = needs && needs.nutrition < 50;
+      const huntAttemptChance = isHungry ? this.hungryHuntAttemptChance : this.wellFedHuntAttemptChance;
+
       if (this.engine.random.next() > huntAttemptChance) continue;
 
       // Find an available animal (not yet hunted this tick)

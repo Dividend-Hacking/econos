@@ -4,7 +4,10 @@
  * In the 10-tick lifespan model:
  * - Only ADULT participants (age 6-8) can reproduce
  * - Single parent model: no pairing required
- * - Each tick, adults have a chance to produce a child
+ * - Reproduction is FOOD-DEPENDENT:
+ *   - Adults need at least 30 food to consider reproduction
+ *   - 30% chance when well-fed (50+ food)
+ *   - 15% chance when adequately fed (30-49 food)
  * - Children start at age 0 with the CHILD life stage
  * - Parents are linked to children via FamilyComponent
  *
@@ -26,6 +29,7 @@ import {
 
 /**
  * ReproductionSystem - Creates new children from adult participants.
+ * Reproduction is food-dependent to ensure sustainable population growth.
  */
 export class ReproductionSystem implements System {
   readonly name = 'ReproductionSystem';
@@ -34,15 +38,26 @@ export class ReproductionSystem implements System {
   private engine!: SimulationEngine;
 
   /**
-   * Reproduction chance per tick for adults (10%).
-   * An adult has this probability each tick of producing a child.
+   * Minimum food required to consider reproduction.
+   * Adults with less food than this will not reproduce.
    */
-  private reproductionChance = 0.1;
+  private minFoodForReproduction = 30;
 
   /**
-   * Maximum children per adult (to prevent population explosion).
+   * Food threshold for high reproduction chance.
+   * Adults with this much food or more have a higher chance to reproduce.
    */
-  private maxChildrenPerAdult = 3;
+  private wellFedThreshold = 50;
+
+  /**
+   * High reproduction chance when well-fed (50+ food).
+   */
+  private highReproductionChance = 0.3;
+
+  /**
+   * Lower reproduction chance when adequately fed (30-49 food).
+   */
+  private lowReproductionChance = 0.15;
 
   /**
    * Initializes the system with engine references.
@@ -53,23 +68,33 @@ export class ReproductionSystem implements System {
 
   /**
    * Updates the system for one tick.
-   * Checks all adults for reproduction chance.
+   * Checks all adults for food-dependent reproduction.
    */
   update(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
 
     for (const participant of participants) {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
-      const family = participant.getComponent<FamilyComponent>('FAMILY');
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
 
       // Skip if no lifespan component or not an adult
       if (!lifespan || !lifespan.canReproduce()) continue;
 
-      // Skip if already at max children
-      if (family && family.getDependentCount() >= this.maxChildrenPerAdult) continue;
+      // Skip if no inventory
+      if (!inventory) continue;
+
+      // Check food supply - must have minimum food to support a child
+      const foodAmount = inventory.getQuantity('food');
+      if (foodAmount < this.minFoodForReproduction) continue;
+
+      // Calculate reproduction chance based on food availability
+      // Higher chance when well-fed (50+ food), lower when just adequate (30-49 food)
+      const reproductionChance = foodAmount >= this.wellFedThreshold
+        ? this.highReproductionChance
+        : this.lowReproductionChance;
 
       // Check reproduction chance
-      if (this.engine.random.next() < this.reproductionChance) {
+      if (this.engine.random.next() < reproductionChance) {
         this.createChild(participant.id, tick);
       }
     }

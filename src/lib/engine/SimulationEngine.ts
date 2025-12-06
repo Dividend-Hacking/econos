@@ -524,10 +524,11 @@ export class SimulationEngine {
       participant.addComponent(new LifespanComponent(age, maxAge, 100, 0));
       participant.addComponent(new FamilyComponent(null)); // No parent (founding generation)
 
-      // Give initial food supply (enough for several ticks)
+      // Give initial food supply (enough for sustainable start)
+      // More food allows time to establish hunting/farming before starvation
       const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
       if (inventory) {
-        inventory.add('food', this.random.nextInt(20, 50));
+        inventory.add('food', this.random.nextInt(50, 100));
       }
 
       // Index components
@@ -612,14 +613,15 @@ export class SimulationEngine {
   /**
    * Creates initial animals for hunting.
    * Animals are spawned at random positions on the grid.
-   * Initial count is based on population size to ensure food availability.
+   * Scaled to ensure food sustainability even for small populations.
    */
   private createInitialAnimals(): void {
     const gridSize = 3000; // Match visual grid size
     const padding = 100;
 
-    // Create roughly 1 animal per 5 participants, min 5, max 15 initially
-    const animalCount = Math.min(15, Math.max(5, Math.floor(this.config.population.initialCount / 5)));
+    // Scale animals with population: 3 animals per participant, minimum 3
+    // This ensures even a single participant has enough hunting opportunities
+    const animalCount = Math.max(3, this.config.population.initialCount * 3);
 
     for (let i = 0; i < animalCount; i++) {
       const animal = this.entityManager.create('ANIMAL', 0);
@@ -637,13 +639,15 @@ export class SimulationEngine {
   /**
    * Creates initial farm plots for agriculture.
    * Farm plots start in EMPTY state, ready for farmers to plant.
+   * Scaled to ensure food sustainability even for small populations.
    */
   private createInitialFarms(): void {
     const gridSize = 3000; // Match visual grid size
     const padding = 200;
 
-    // Create roughly 1 farm per 10 participants, min 3, max 10 initially
-    const farmCount = Math.min(10, Math.max(3, Math.floor(this.config.population.initialCount / 10)));
+    // Scale farms with population: 2 farms per participant, minimum 2
+    // This ensures even a single participant can establish farming early
+    const farmCount = Math.max(2, this.config.population.initialCount * 2);
 
     for (let i = 0; i < farmCount; i++) {
       const farm = this.entityManager.create('FARM_PLOT', 0);

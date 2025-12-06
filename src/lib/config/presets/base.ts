@@ -52,8 +52,8 @@ export const basePreset: SimulationConfig = {
 
   // Population settings
   population: {
-    // Start with 500 participants
-    initialCount: 500,
+    // Start with 1 participant (balancing for sustainable growth)
+    initialCount: 1,
     // Age distribution (working age adults)
     ageDistribution: {
       min: 18,
