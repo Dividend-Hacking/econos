@@ -19,7 +19,6 @@
 import type { Tick } from '@/types';
 import type { System, SimulationEngine } from '@/lib/engine/SimulationEngine';
 import { SYSTEM_PRIORITIES } from './index';
-import { AssetSystem } from './AssetSystem';
 import {
   InventoryComponent,
   LaborComponent,
@@ -48,12 +47,40 @@ export class ProductionSystem implements System {
   readonly priority = SYSTEM_PRIORITIES.PRODUCTION;
 
   private engine!: SimulationEngine;
-  private assetSystem!: AssetSystem;
 
   initialize(engine: SimulationEngine): void {
     this.engine = engine;
-    // Get reference to AssetSystem for production bonuses
-    this.assetSystem = engine.getSystem<AssetSystem>('AssetSystem')!;
+  }
+
+  /**
+   * Calculates production bonus from inventory assets.
+   * Assets are now inventory items (MiningAsset, FarmingAsset, etc.)
+   * Each asset provides a small bonus to its respective activity.
+   *
+   * @param inventory - Participant's inventory to check for assets
+   * @param activity - The type of activity ('MINING', 'FARMING', 'INDUSTRIAL')
+   * @returns Multiplier for production (1.0 = no bonus)
+   */
+  private getAssetBonus(inventory: InventoryComponent, activity: string): number {
+    let bonus = 1.0;
+
+    switch (activity) {
+      case 'MINING':
+        // Each MiningAsset gives +10% production
+        bonus += inventory.getQuantity('MiningAsset') * 0.1;
+        break;
+      case 'FARMING':
+        // Each FarmingAsset gives +10% production
+        bonus += inventory.getQuantity('FarmingAsset') * 0.1;
+        break;
+      case 'INDUSTRIAL':
+        // Industrial benefits from any productive assets
+        bonus += inventory.getQuantity('MiningAsset') * 0.05;
+        bonus += inventory.getQuantity('FarmingAsset') * 0.05;
+        break;
+    }
+
+    return bonus;
   }
 
   /**
@@ -147,8 +174,8 @@ export class ProductionSystem implements System {
     // Calculate production based on skill
     const skillMultiplier = labor.getSkillLevel('MINING');
 
-    // Apply asset bonus if operating a mining asset
-    const assetBonus = this.assetSystem?.getProductionBonus(participantId) || 1.0;
+    // Apply asset bonus from inventory (MiningAssets)
+    const assetBonus = this.getAssetBonus(inventory, 'MINING');
     const baseProduction = BASE_PRODUCTION.MINING * skillMultiplier * assetBonus;
 
     // Check for gold discovery first (rare!)
@@ -209,8 +236,8 @@ export class ProductionSystem implements System {
     // Calculate production based on skill
     const skillMultiplier = labor.getSkillLevel('FARMING');
 
-    // Apply asset bonus if operating a farming asset
-    const assetBonus = this.assetSystem?.getProductionBonus(participantId) || 1.0;
+    // Apply asset bonus from inventory (FarmingAssets)
+    const assetBonus = this.getAssetBonus(inventory, 'FARMING');
     const baseProduction = BASE_PRODUCTION.FARMING * skillMultiplier * assetBonus;
 
     // Pick a random grown resource to harvest
@@ -272,8 +299,8 @@ export class ProductionSystem implements System {
     // Calculate production based on skill
     const skillMultiplier = labor.getSkillLevel('INDUSTRIAL');
 
-    // Apply asset bonus if operating an industrial asset
-    const assetBonus = this.assetSystem?.getProductionBonus(participantId) || 1.0;
+    // Apply asset bonus from inventory (industrial activity)
+    const assetBonus = this.getAssetBonus(inventory, 'INDUSTRIAL');
     const baseProduction = BASE_PRODUCTION.REFINING * skillMultiplier * assetBonus;
 
     // Find a recipe we have inputs for
@@ -320,8 +347,8 @@ export class ProductionSystem implements System {
     // Calculate production based on skill
     const skillMultiplier = labor.getSkillLevel('INDUSTRIAL');
 
-    // Apply asset bonus if operating an industrial asset
-    const assetBonus = this.assetSystem?.getProductionBonus(participantId) || 1.0;
+    // Apply asset bonus from inventory (industrial activity)
+    const assetBonus = this.getAssetBonus(inventory, 'INDUSTRIAL');
     const baseProduction = BASE_PRODUCTION.MANUFACTURING * skillMultiplier * assetBonus;
 
     // Find a recipe we have inputs for

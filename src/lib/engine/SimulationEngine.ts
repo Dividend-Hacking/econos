@@ -213,7 +213,7 @@ export class SimulationEngine {
     }
 
     // Track enemy kills for cumulative death metrics
-    this.eventBus.on('ENEMY_ATTACK', () => {
+    this.eventBus.subscribe('ENEMY_ATTACK', () => {
       this.deathsByEnemies++;
     });
 
