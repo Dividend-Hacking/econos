@@ -104,6 +104,14 @@ function getEntityStats(entity: SerializedEntity): Array<{ label: string; value:
     });
   }
 
+  // Food from INVENTORY component (for participants)
+  if (components.INVENTORY?.items?.food !== undefined) {
+    stats.push({
+      label: 'Food',
+      value: `${components.INVENTORY.items.food}`,
+    });
+  }
+
   // Treasury for government
   if (entity.type === 'GOVERNMENT' && components.WALLET?.balance !== undefined) {
     // Already added as Balance, rename the label

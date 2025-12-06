@@ -198,6 +198,28 @@ export const VisualSidebar = memo(function VisualSidebar({
                 {metrics.giniCoefficient.toFixed(3)}
               </span>
             </div>
+
+            {/* Food Metrics */}
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Total Food</span>
+              <span className="text-orange-400 font-mono">
+                {metrics.totalFood.toLocaleString()}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Avg Food/Person</span>
+              <span className="text-orange-400 font-mono">
+                {metrics.avgFoodPerPerson.toFixed(1)}
+              </span>
+            </div>
+
+            <div className="flex justify-between text-xs">
+              <span className="text-white/50">Starving</span>
+              <span className={`font-mono ${metrics.starvingCount > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                {metrics.starvingCount}
+              </span>
+            </div>
           </div>
         ) : (
           <div className="text-xs text-white/30 text-center py-2">

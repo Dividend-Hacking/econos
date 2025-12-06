@@ -675,20 +675,28 @@ export class SimulationEngine {
     // In gold standard, everyone works - no traditional employment
     const employed = population; // Everyone is "employed" (self-employed)
 
-    // Wealth and gold metrics
+    // Wealth, gold, and food metrics
     let totalWealth = 0;
     let totalGoldInCirculation = 0;
+    let totalFood = 0;
+    let starvingCount = 0;
     const wealths: number[] = [];
 
     for (const p of participants) {
       const wallet = p.getComponent<WalletComponent>('WALLET');
       const inventory = p.getComponent<InventoryComponent>('INVENTORY');
+      const needs = p.getComponent<NeedsComponent>('NEEDS');
       if (wallet) {
         totalWealth += wallet.balance;
         wealths.push(wallet.balance);
       }
       if (inventory) {
         totalGoldInCirculation += inventory.getQuantity('Gold');
+        totalFood += inventory.getQuantity('food');
+      }
+      // Count as starving if nutrition is below 20 (matches NeedsComponent.isStarving())
+      if (needs && needs.nutrition < 20) {
+        starvingCount++;
       }
     }
 
@@ -804,6 +812,11 @@ export class SimulationEngine {
       giniCoefficient: Math.min(1, Math.max(0, gini)),
       averageWealth: population > 0 ? totalWealth / population : 0,
       medianWealth: wealths.length > 0 ? wealths[Math.floor(wealths.length / 2)] : 0,
+
+      // Food metrics
+      totalFood,
+      avgFoodPerPerson: population > 0 ? totalFood / population : 0,
+      starvingCount,
     };
   }
 

@@ -939,6 +939,14 @@ export interface SimulationMetrics {
   giniCoefficient: number;
   averageWealth: number;
   medianWealth: number;
+
+  // Food metrics
+  /** Total food across all participant inventories */
+  totalFood: number;
+  /** Average food per person */
+  avgFoodPerPerson: number;
+  /** Number of participants currently starving (nutrition < 20) */
+  starvingCount: number;
 }
 
 /**
