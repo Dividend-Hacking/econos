@@ -453,64 +453,38 @@ export class ShelterSystem implements System {
   }
 
   /**
-   * Finds the optimal location for a new shelter using deterministic placement.
-   * ALWAYS returns a valid position - never returns null.
+   * Finds the optimal location for a new shelter.
+   * Shelters MUST be placed at farm or mine locations - nowhere else.
    *
    * Priority order:
-   * 1. Near farms (where people gather most)
-   * 2. Near mines (secondary work centers)
-   * 3. Map center (hub starting point if no work centers exist yet)
+   * 1. At a farm position
+   * 2. At a mine position
+   * 3. Return null (don't build if no farms/mines exist)
    *
-   * Shelters spiral outward from work centers based on existing shelter count.
-   * This creates organized, predictable shelter clusters around the settlement.
-   *
-   * @returns Position for new shelter (always valid, never null)
+   * @returns Position for new shelter, or null if no farms/mines exist
    */
-  private findOptimalShelterLocation(): { x: number; y: number } {
-    const centerX = this.config.gridSize / 2;
-    const centerY = this.config.gridSize / 2;
-
+  private findOptimalShelterLocation(): { x: number; y: number } | null {
     const farms = this.engine.entityManager.getByType('FARM_PLOT');
     const mines = this.engine.entityManager.getByType('MINE');
-    const shelters = this.engine.entityManager.getByType('SHELTER');
-    const shelterCount = shelters.length;
 
-    // Calculate deterministic offset based on shelter count
-    // Each new shelter is placed at a specific angle around the work center
-    const angle = shelterCount * (Math.PI / 3); // 60 degrees per shelter
-    const baseOffset = 80; // Distance from work center
-    const offsetMultiplier = Math.floor(shelterCount / 6); // Expand ring every 6 shelters
-    const offset = baseOffset + (offsetMultiplier * 60);
-
-    // Priority 1: Near first farm (main settlement hub)
+    // Priority 1: Place at a farm location
     if (farms.length > 0) {
-      const farmComp = farms[0].getComponent<FarmPlotComponent>('FARM_PLOT');
-      if (farmComp) {
-        return {
-          x: farmComp.position.x + Math.cos(angle) * offset,
-          y: farmComp.position.y + Math.sin(angle) * offset,
-        };
+      const farm = farms[0].getComponent<FarmPlotComponent>('FARM_PLOT');
+      if (farm) {
+        return { x: farm.position.x, y: farm.position.y };
       }
     }
 
-    // Priority 2: Near first mine (if no farms exist)
+    // Priority 2: Place at a mine location
     if (mines.length > 0) {
-      const mineComp = mines[0].getComponent<MineComponent>('MINE');
-      if (mineComp) {
-        return {
-          x: mineComp.position.x + Math.cos(angle) * offset,
-          y: mineComp.position.y + Math.sin(angle) * offset,
-        };
+      const mine = mines[0].getComponent<MineComponent>('MINE');
+      if (mine) {
+        return { x: mine.position.x, y: mine.position.y };
       }
     }
 
-    // Priority 3: Map center (hub starting point)
-    // This ensures shelters start at center if built before farms/mines
-    // They will naturally be near farms/mines since those also start at center
-    return {
-      x: centerX + Math.cos(angle) * offset,
-      y: centerY + Math.sin(angle) * offset,
-    };
+    // No farms or mines exist - don't build shelter
+    return null;
   }
 
   /**
@@ -674,10 +648,15 @@ export class ShelterSystem implements System {
 
       // Check if has enough resources to START construction
       if (stoneAmount >= this.config.stoneCost && ironAmount >= this.config.ironCost) {
-        // Find optimal location - always returns valid position (near farms/mines/center)
+        // Find optimal location - returns null if no farms/mines exist
         const optimalLocation = this.findOptimalShelterLocation();
 
-        // Consume resources and build at optimal location
+        // Only build if we have a valid location (at a farm or mine)
+        if (!optimalLocation) {
+          continue; // No farms/mines exist yet, skip building
+        }
+
+        // Consume resources and build at farm/mine location
         inventory.remove('Stone', this.config.stoneCost);
         inventory.remove('Iron', this.config.ironCost);
         this.startShelterConstruction(tick, optimalLocation, participant.id);
@@ -696,10 +675,15 @@ export class ShelterSystem implements System {
         const inventory = collector.getComponent<InventoryComponent>('INVENTORY');
 
         if (inventory) {
-          // Find optimal location - always returns valid position (near farms/mines/center)
+          // Find optimal location - returns null if no farms/mines exist
           const optimalLocation = this.findOptimalShelterLocation();
 
-          // Consume resources and build at optimal location
+          // Only build if we have a valid location (at a farm or mine)
+          if (!optimalLocation) {
+            return; // No farms/mines exist yet, skip building
+          }
+
+          // Consume resources and build at farm/mine location
           inventory.remove('Stone', this.config.stoneCost);
           inventory.remove('Iron', this.config.ironCost);
           this.startShelterConstruction(tick, optimalLocation, collectorId);

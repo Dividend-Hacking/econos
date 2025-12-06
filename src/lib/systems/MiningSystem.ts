@@ -435,54 +435,23 @@ export class MiningSystem implements System {
   }
 
   /**
-   * Creates a new mine entity using deterministic cluster-based positioning.
-   * Mines are placed near the central hub, offset from farms to create distinct zones.
-   * This ensures all work locations cluster together predictably.
+   * Creates a new mine entity at a random position.
    */
   private createMine(tick: Tick): ReturnType<typeof this.engine.entityManager.create> | null {
     const mine = this.engine.entityManager.create('MINE', tick);
+
+    // Random position with padding from edges
     const padding = 200;
+    const x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+    const y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
 
-    // Calculate deterministic position based on existing mine count
-    const existingMines = this.engine.entityManager.getByType('MINE');
-    const { x, y } = this.determineMinePosition(existingMines.length);
-
-    // Clamp to grid bounds
-    const clampedX = Math.max(padding, Math.min(this.config.gridSize - padding, x));
-    const clampedY = Math.max(padding, Math.min(this.config.gridSize - padding, y));
-
-    const mineComponent = new MineComponent(clampedX, clampedY);
+    const mineComponent = new MineComponent(x, y);
     mine.addComponent(mineComponent);
     mine.name = `Mine ${mine.id.slice(-6)}`;
 
     this.engine.entityManager.indexComponent(mine.id, 'MINE');
 
     return mine;
-  }
-
-  /**
-   * Calculates deterministic mine position near the central hub.
-   * Mines are offset from center (where farms are) to create distinct zones,
-   * but still close enough to cluster with the settlement.
-   *
-   * @param mineIndex - Number of existing mines (0 = first mine)
-   * @returns Position for the new mine
-   */
-  private determineMinePosition(mineIndex: number): { x: number; y: number } {
-    const centerX = this.config.gridSize / 2;
-    const centerY = this.config.gridSize / 2;
-    const baseOffset = 250; // Mines start offset from center (where farms are)
-    const spacing = 100; // Space between mines
-
-    // First mine: offset to the right of center (farms are at center)
-    // Subsequent mines: spiral around in a different pattern than farms
-    const angle = (mineIndex * 1.2) + (Math.PI / 4); // Start at 45 degrees, different spiral rate
-    const distance = baseOffset + (spacing * Math.sqrt(mineIndex));
-
-    return {
-      x: centerX + Math.cos(angle) * distance,
-      y: centerY + Math.sin(angle) * distance,
-    };
   }
 
   /**
