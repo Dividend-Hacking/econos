@@ -713,20 +713,21 @@ export class ShelterSystem implements System {
 
       // Check if has enough resources to START construction
       if (stoneAmount >= this.config.stoneCost && ironAmount >= this.config.ironCost) {
-        // Consume resources upfront
+        // Find optimal location FIRST - only build if one exists
+        // Optimal locations are: farms, mines, or existing operational shelters
+        const optimalLocation = this.findOptimalShelterLocation();
+
+        // ONLY build if optimal location found (near farms, mines, or shelters)
+        // Never use builder's position as fallback - that results in random placement
+        // Skip this participant and continue checking others (or wait for farms/mines)
+        if (!optimalLocation) {
+          continue;
+        }
+
+        // Consume resources and build at optimal location
         inventory.remove('Stone', this.config.stoneCost);
         inventory.remove('Iron', this.config.ironCost);
-
-        // Find optimal location near work clusters (farms, mines, existing shelters)
-        // Falls back to builder's actual position if no work locations exist
-        // Never uses random placement
-        const optimalLocation = this.findOptimalShelterLocation();
-        const position = participant.getComponent<PositionComponent>('POSITION');
-        const shelterPos = optimalLocation || (position ? { x: position.x, y: position.y } : null);
-
-        if (shelterPos) {
-          this.startShelterConstruction(tick, shelterPos, participant.id);
-        }
+        this.startShelterConstruction(tick, optimalLocation, participant.id);
 
         // Only start one shelter per tick to spread construction
         return;
@@ -742,20 +743,22 @@ export class ShelterSystem implements System {
         const inventory = collector.getComponent<InventoryComponent>('INVENTORY');
 
         if (inventory) {
-          // Consume resources and start construction
+          // Find optimal location FIRST - only build if one exists
+          // Optimal locations are: farms, mines, or existing operational shelters
+          const optimalLocation = this.findOptimalShelterLocation();
+
+          // ONLY build if optimal location found (near farms, mines, or shelters)
+          // Never use collector's position as fallback - that results in random placement
+          // If no optimal location, resources were already pooled but we skip construction
+          // and wait for farms/mines to be established
+          if (!optimalLocation) {
+            return;
+          }
+
+          // Consume resources and build at optimal location
           inventory.remove('Stone', this.config.stoneCost);
           inventory.remove('Iron', this.config.ironCost);
-
-          // Find optimal location near work clusters (farms, mines, existing shelters)
-          // Falls back to collector's actual position if no work locations exist
-          // Never uses random placement
-          const optimalLocation = this.findOptimalShelterLocation();
-          const position = collector.getComponent<PositionComponent>('POSITION');
-          const shelterPos = optimalLocation || (position ? { x: position.x, y: position.y } : null);
-
-          if (shelterPos) {
-            this.startShelterConstruction(tick, shelterPos, collectorId);
-          }
+          this.startShelterConstruction(tick, optimalLocation, collectorId);
         }
       }
     }
