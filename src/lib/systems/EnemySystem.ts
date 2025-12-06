@@ -34,6 +34,8 @@ import {
 interface EnemyConfig {
   /** Population required per enemy (1 enemy per X people) */
   enemiesPerPopulation: number;
+  /** Minimum population before enemies start spawning */
+  minPopulationForEnemies: number;
   /** Pixels an enemy moves per tick toward target */
   moveSpeed: number;
   /** Distance within which enemy can shoot a participant */
@@ -66,15 +68,16 @@ export class EnemySystem implements System {
 
   /** Configuration for enemy mechanics - tuned for high danger to encourage shelter building */
   private config: EnemyConfig = {
-    enemiesPerPopulation: 10,  // 1 enemy spawns per 10 participants (2x more enemies)
-    moveSpeed: 100,            // Move 100 pixels per tick (2x faster)
-    shootRange: 200,           // Can shoot within 200px (2x range)
-    dangerRange: 350,          // Participants flee when enemy within 350px (larger threat zone)
-    spawnPadding: 50,          // Spawn within 50px of map edges
-    gridSize: 3000,            // Map size for spawning
-    killsPerTick: 3,           // Each enemy can kill up to 3 participants per tick
-    weaponSurvivalChance: 0.5, // 50% chance for armed participant to survive attack
-    weaponCounterChance: 0.3,  // 30% chance for armed participant to kill enemy when surviving
+    enemiesPerPopulation: 10,      // 1 enemy spawns per 10 participants (2x more enemies)
+    minPopulationForEnemies: 30,   // Enemies don't spawn until population reaches 30
+    moveSpeed: 100,                // Move 100 pixels per tick (2x faster)
+    shootRange: 200,               // Can shoot within 200px (2x range)
+    dangerRange: 350,              // Participants flee when enemy within 350px (larger threat zone)
+    spawnPadding: 50,              // Spawn within 50px of map edges
+    gridSize: 3000,                // Map size for spawning
+    killsPerTick: 3,               // Each enemy can kill up to 3 participants per tick
+    weaponSurvivalChance: 0.5,     // 50% chance for armed participant to survive attack
+    weaponCounterChance: 0.3,      // 30% chance for armed participant to kill enemy when surviving
     respawnDelayTicks: 5,      // Dead enemies respawn after 5 ticks
   };
 
@@ -114,6 +117,11 @@ export class EnemySystem implements System {
   private spawnEnemies(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
     const enemies = this.engine.entityManager.getByType('ENEMY');
+
+    // Don't spawn enemies until population reaches minimum threshold
+    if (participants.length < this.config.minPopulationForEnemies) {
+      return;
+    }
 
     // Calculate how many enemies should exist
     const targetEnemyCount = Math.floor(participants.length / this.config.enemiesPerPopulation);
