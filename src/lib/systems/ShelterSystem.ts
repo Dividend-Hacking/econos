@@ -439,20 +439,16 @@ export class ShelterSystem implements System {
   }
 
   /**
-   * Starts new shelter construction when population needs protection.
+   * Starts new shelter construction proactively when population needs protection.
    * Only starts construction - completion happens in progressConstruction().
    * Shelters are started when:
-   * - There are enemies present
-   * - Not enough OPERATIONAL shelter capacity for the population
+   * - Population exceeds current operational shelter capacity
    * - Someone has enough resources (50 Stone + 25 Iron) and isn't already building
+   * - Not too many shelters already under construction (max 2)
    */
   private processShelterConstruction(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
     const shelters = this.engine.entityManager.getByType('SHELTER');
-    const enemies = this.engine.entityManager.getByType('ENEMY');
-
-    // No need for shelters if no enemies
-    if (enemies.length === 0) return;
 
     // Calculate total OPERATIONAL shelter capacity (only completed shelters count)
     let operationalCapacity = 0;
@@ -472,9 +468,9 @@ export class ShelterSystem implements System {
     const population = participants.length;
     const capacityNeeded = population - operationalCapacity;
 
-    // Only start new construction if we need capacity for at least 5 people
-    // and don't already have too many shelters under construction
-    if (capacityNeeded < 5) return;
+    // Build shelters proactively when population exceeds shelter capacity
+    // Participants will build shelters as long as they have resources
+    if (capacityNeeded < 1) return;
     if (sheltersUnderConstruction >= 2) return; // Limit concurrent construction
 
     // Find a participant with enough resources to build who isn't already building
