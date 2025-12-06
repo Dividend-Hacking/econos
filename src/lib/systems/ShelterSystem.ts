@@ -512,9 +512,17 @@ export class ShelterSystem implements System {
         minShelterDistance = Math.min(minShelterDistance, dist);
       }
 
-      // Skip if too close to existing shelter (within 250px - avoids protection overlap)
-      if (minShelterDistance < 250) {
-        continue;
+      // Apply distance-based scoring (prefer unserved areas, but don't skip served ones)
+      // This allows multiple shelters to cluster around busy work centers
+      if (minShelterDistance < 150) {
+        // Very close to existing shelter - large penalty but still consider
+        score -= 20;
+      } else if (minShelterDistance < 300) {
+        // Moderately close - small penalty
+        score -= 10;
+      } else {
+        // Far from shelters - bonus for serving new area
+        score += 5;
       }
 
       // Bonus for nearby participants (count within 300px)
@@ -767,6 +775,7 @@ export class ShelterSystem implements System {
   /**
    * Starts construction of a new shelter entity at the specified position.
    * The shelter starts with constructionProgress=0 and requires 3 ticks to complete.
+   * Uses directional offset to spread shelters around work centers.
    */
   private startShelterConstruction(
     tick: Tick,
@@ -775,10 +784,42 @@ export class ShelterSystem implements System {
   ): void {
     const shelter = this.engine.entityManager.create('SHELTER', tick);
 
-    // Place slightly offset from builder position
-    const offset = 50;
-    const x = nearPosition.x + this.engine.random.nextInt(-offset, offset);
-    const y = nearPosition.y + this.engine.random.nextInt(-offset, offset);
+    // Find nearest existing shelter to offset away from it
+    // This spreads shelters around work centers instead of stacking them
+    const shelters = this.engine.entityManager.getByType('SHELTER');
+    let nearestShelterPos: { x: number; y: number } | null = null;
+    let nearestDist = Infinity;
+
+    for (const existingShelter of shelters) {
+      const shelterComp = existingShelter.getComponent<ShelterComponent>('SHELTER');
+      if (shelterComp) {
+        const dx = nearPosition.x - shelterComp.position.x;
+        const dy = nearPosition.y - shelterComp.position.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          nearestShelterPos = shelterComp.position;
+        }
+      }
+    }
+
+    let offsetX = 0;
+    let offsetY = 0;
+    if (nearestShelterPos && nearestDist < 300) {
+      // Offset away from nearest shelter to create spread around work center
+      const dx = nearPosition.x - nearestShelterPos.x;
+      const dy = nearPosition.y - nearestShelterPos.y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      offsetX = (dx / dist) * 80; // 80px offset away from existing shelter
+      offsetY = (dy / dist) * 80;
+    } else {
+      // No nearby shelter - use random offset
+      offsetX = this.engine.random.nextInt(-50, 50);
+      offsetY = this.engine.random.nextInt(-50, 50);
+    }
+
+    const x = nearPosition.x + offsetX;
+    const y = nearPosition.y + offsetY;
 
     // Clamp to grid bounds
     const padding = 100;
