@@ -45,6 +45,7 @@ import {
   EnemySystem,
   ShelterSystem,
   PopulationSystem,
+  DepartureSystem,
   ReproductionSystem,
   LaborSystem,
   AssetCraftingSystem,
@@ -189,6 +190,7 @@ export class SimulationEngine {
     this.registerSystem(new EnemySystem());          // 85: Enemy spawning, movement, attacks
     this.registerSystem(new ShelterSystem());        // 90: Shelter assignment and construction
     this.registerSystem(new PopulationSystem());     // 100: Aging, deaths, orphaning
+    this.registerSystem(new DepartureSystem());      // 125: Voluntary emigration (crowding)
     this.registerSystem(new ReproductionSystem());   // 150: Adults create children
     this.registerSystem(new LaborSystem());          // 200: Assign workers
     this.registerSystem(new DroppedItemSystem());    // 210: Pick up dropped items

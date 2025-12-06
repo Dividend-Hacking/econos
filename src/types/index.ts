@@ -128,6 +128,7 @@ export type EventType =
   // Population events
   | 'BIRTH'                 // New participant created
   | 'DEATH'                 // Participant removed
+  | 'DEPARTURE'             // Participant voluntarily left (emigration)
 
   // Employment
   | 'HIRE'                  // Participant assigned to asset
@@ -856,6 +857,8 @@ export interface GovernmentConfig {
   stimulusRate: number;
   /** Infrastructure spending amount */
   infrastructureSpending: number;
+  /** Departure tax rate - portion of wealth taken when emigrating (0-1) */
+  departureTaxRate: number;
 }
 
 /**

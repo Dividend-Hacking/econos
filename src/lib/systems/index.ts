@@ -7,6 +7,7 @@
  * - EnemySystem: Enemy spawning, movement, and attacks
  * - ShelterSystem: Shelter construction and participant protection
  * - PopulationSystem: Aging and death of participants
+ * - DepartureSystem: Voluntary emigration based on population crowding
  * - ReproductionSystem: Birth of new children from adult participants
  * - LaborSystem: Work assignment and wage payment
  * - AssetCraftingSystem: Craft assets inside shelters
@@ -29,6 +30,7 @@
 export { EnemySystem } from './EnemySystem';
 export { ShelterSystem } from './ShelterSystem';
 export { PopulationSystem } from './PopulationSystem';
+export { DepartureSystem } from './DepartureSystem';
 export { ReproductionSystem } from './ReproductionSystem';
 export { LaborSystem } from './LaborSystem';
 export { AssetCraftingSystem } from './AssetCraftingSystem';
@@ -53,7 +55,8 @@ export { DecaySystem } from './DecaySystem';
  * 1. ENEMY: Spawn enemies, move toward targets, attack participants
  * 2. SHELTER: Assign endangered participants to shelters, build new shelters
  * 3. POPULATION: Age participants, process deaths
- * 4. REPRODUCTION: Adults create children
+ * 4. DEPARTURE: Voluntary emigration based on crowding (targets ~500 population)
+ * 5. REPRODUCTION: Adults create children
  * 5. LABOR: Assign workers
  * 6. DROPPED_ITEM: Pick up dropped items
  * 7. ASSET_CRAFTING: Craft assets inside shelters
@@ -73,7 +76,8 @@ export const SYSTEM_PRIORITIES = {
   ENEMY: 85,           // First: enemy spawning, movement, and attacks
   SHELTER: 90,         // Second: shelter assignment and construction
   POPULATION: 100,     // Third: age participants, process deaths
-  REPRODUCTION: 150,   // Fourth: adults create children
+  DEPARTURE: 125,      // Fourth: voluntary emigration based on crowding
+  REPRODUCTION: 150,   // Fifth: adults create children
   LABOR: 200,          // Fifth: assign workers
   DROPPED_ITEM: 210,   // Sixth: pick up dropped items (early, before work)
   ASSET_CRAFTING: 220, // Seventh: craft assets inside shelters

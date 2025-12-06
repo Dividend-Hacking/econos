@@ -90,6 +90,8 @@ export const basePreset: SimulationConfig = {
     // Spending rates
     stimulusRate: 0.05, // 5% of treasury as stimulus
     infrastructureSpending: 10000,
+    // Departure tax (50% of wealth when emigrating)
+    departureTaxRate: 0.5,
   },
 
   // Central bank configuration (gold standard - no fiat creation)
