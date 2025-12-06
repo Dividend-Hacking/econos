@@ -27,6 +27,7 @@ import {
   Settings,
   Package,
 } from 'lucide-react';
+import { VisualModeToggle } from '@/components/ui/VisualModeToggle';
 
 /**
  * DashboardLayout props interface.
@@ -60,6 +61,10 @@ interface DashboardLayoutProps {
   eventLog?: ReactNode;
   /** Right sidebar content */
   sidebar?: ReactNode;
+  /** Whether visual mode is active (dashboard should fade out) */
+  isVisualModeActive?: boolean;
+  /** Handler to toggle visual mode */
+  onToggleVisualMode?: () => void;
 }
 
 /**
@@ -96,11 +101,19 @@ export function DashboardLayout({
   onReset = () => {},
   eventLog,
   sidebar,
+  isVisualModeActive = false,
+  onToggleVisualMode = () => {},
 }: DashboardLayoutProps) {
   return (
-    <div className="min-h-screen bg-[#0a0a1a] text-white">
-      {/* Background orbs */}
-      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none">
+    <div
+      className={`min-h-screen bg-transparent text-white transition-all duration-500 ease-in-out ${
+        isVisualModeActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      }`}
+    >
+      {/* Background orbs - only show when dashboard is visible */}
+      <div className={`fixed inset-0 z-0 overflow-hidden pointer-events-none transition-opacity duration-500 ${
+        isVisualModeActive ? 'opacity-0' : 'opacity-100'
+      }`}>
         {/* Purple orb */}
         <div
           className="absolute w-[500px] h-[500px] rounded-full blur-[100px] opacity-40"
@@ -152,7 +165,7 @@ export function DashboardLayout({
         <div className="flex-1 grid grid-cols-12 gap-3 p-3">
           {/* Left sidebar - Navigation */}
           <div className="col-span-2 flex flex-col gap-3">
-            {/* Logo/Title */}
+            {/* Logo/Title with Visual Mode Toggle */}
             <GlassPanel padding="md" className="text-center">
               <h1 className="text-xl font-bold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
                 ECONOS
@@ -160,6 +173,11 @@ export function DashboardLayout({
               <p className="text-[10px] uppercase tracking-widest text-white/40 mt-1">
                 Economic Simulation
               </p>
+              {/* Visual mode toggle buttons */}
+              <VisualModeToggle
+                isVisualMode={isVisualModeActive}
+                onToggle={onToggleVisualMode}
+              />
             </GlassPanel>
 
             {/* Navigation */}

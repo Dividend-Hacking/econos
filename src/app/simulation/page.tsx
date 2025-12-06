@@ -2,7 +2,8 @@
  * Simulation Dashboard Page
  *
  * Main simulation interface with real-time metrics,
- * controls, and entity exploration.
+ * controls, and entity exploration. Includes visual mode
+ * with a pannable/zoomable grid visualization.
  */
 
 'use client';
@@ -11,7 +12,8 @@ import { useEffect, useState } from 'react';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { MetricsPanel } from '@/components/dashboard/MetricsPanel';
 import { EventLog } from '@/components/dashboard/EventLog';
-import { useSimulationStore } from '@/lib/state/SimulationStore';
+import { VisualGrid } from '@/components/visual/VisualGrid';
+import { useSimulationStore, selectIsVisualModeActive } from '@/lib/state/SimulationStore';
 import type { TickerItem } from '@/components/ui/Ticker';
 
 /**
@@ -131,7 +133,7 @@ function EntitySidebar({ entities }: { entities: any[] }) {
 export default function SimulationPage() {
   const [viewMode, setViewMode] = useState('dashboard');
 
-  // Zustand store
+  // Zustand store - core simulation state and actions
   const {
     state,
     metricsHistory,
@@ -146,7 +148,11 @@ export default function SimulationPage() {
     step,
     setSpeed,
     reset,
+    toggleVisualMode,
   } = useSimulationStore();
+
+  // Visual mode state (separate selector for performance)
+  const isVisualModeActive = useSimulationStore(selectIsVisualModeActive);
 
   // Initialize simulation on mount
   useEffect(() => {
@@ -191,25 +197,33 @@ export default function SimulationPage() {
   }
 
   return (
-    <DashboardLayout
-      tickerItems={generateTickerItems(state)}
-      viewMode={viewMode}
-      onViewModeChange={setViewMode}
-      isRunning={state?.isRunning || false}
-      isPaused={state?.isPaused || false}
-      speed={state?.speed || 1}
-      currentTick={state?.tick || 0}
-      onStart={start}
-      onPause={pause}
-      onResume={resume}
-      onStop={stop}
-      onStep={step}
-      onSetSpeed={setSpeed}
-      onReset={handleReset}
-      eventLog={<EventLog events={recentEvents} maxEvents={30} />}
-      sidebar={<EntitySidebar entities={state?.entities || []} />}
-    >
-      <MetricsPanel metrics={state?.metrics || null} history={metricsHistory} />
-    </DashboardLayout>
+    <div className="relative min-h-screen bg-[#0a0a1a]">
+      {/* Visual Grid - always renders behind the dashboard */}
+      <VisualGrid entities={state?.entities || []} />
+
+      {/* Dashboard Layout - fades out when visual mode is active */}
+      <DashboardLayout
+        tickerItems={generateTickerItems(state)}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        isRunning={state?.isRunning || false}
+        isPaused={state?.isPaused || false}
+        speed={state?.speed || 1}
+        currentTick={state?.tick || 0}
+        onStart={start}
+        onPause={pause}
+        onResume={resume}
+        onStop={stop}
+        onStep={step}
+        onSetSpeed={setSpeed}
+        onReset={handleReset}
+        eventLog={<EventLog events={recentEvents} maxEvents={30} />}
+        sidebar={<EntitySidebar entities={state?.entities || []} />}
+        isVisualModeActive={isVisualModeActive}
+        onToggleVisualMode={toggleVisualMode}
+      >
+        <MetricsPanel metrics={state?.metrics || null} history={metricsHistory} />
+      </DashboardLayout>
+    </div>
   );
 }

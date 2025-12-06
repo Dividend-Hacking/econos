@@ -1,0 +1,287 @@
+/**
+ * EntitySprite Component
+ *
+ * Renders pixel art style SVG sprites for each entity type.
+ * Uses terminal-inspired colors from the Bloomberg aesthetic.
+ *
+ * Entity Types and Colors:
+ * - PARTICIPANT: Green person icon
+ * - GOVERNMENT: Purple capitol building
+ * - CENTRAL_BANK: Gold bank building
+ * - BANKING_SYSTEM: Cyan dollar symbol
+ * - ASSET: Amber factory/building
+ * - Resources: Gray variants (crystal, plant, ingot, box)
+ */
+
+'use client';
+
+import { memo } from 'react';
+import type { EntityType } from '@/types';
+
+/**
+ * Terminal color palette matching Bloomberg aesthetic.
+ */
+const ENTITY_COLORS: Record<string, string> = {
+  PARTICIPANT: '#10b981',      // Terminal green
+  GOVERNMENT: '#8b5cf6',       // Purple
+  CENTRAL_BANK: '#eab308',     // Gold
+  BANKING_SYSTEM: '#06b6d4',   // Cyan
+  ASSET: '#f59e0b',            // Amber
+  MINERAL_RESOURCE: '#6b7280', // Gray
+  GROWN_RESOURCE: '#22c55e',   // Green
+  REFINED_RESOURCE: '#94a3b8', // Silver
+  MANUFACTURED_RESOURCE: '#fb923c', // Orange
+};
+
+/**
+ * Props for the EntitySprite component.
+ */
+interface EntitySpriteProps {
+  /** The type of entity to render */
+  type: EntityType | string;
+  /** Size of the sprite in pixels (default: 24) */
+  size?: number;
+  /** Whether the sprite is currently hovered */
+  isHovered?: boolean;
+  /** Optional className for additional styling */
+  className?: string;
+}
+
+/**
+ * Participant sprite - Simple person icon.
+ * Represents economic actors in the simulation.
+ */
+function ParticipantSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Head */}
+      <rect x="6" y="2" width="4" height="4" fill={color} />
+      {/* Body */}
+      <rect x="5" y="7" width="6" height="5" fill={color} />
+      {/* Left leg */}
+      <rect x="5" y="12" width="2" height="3" fill={color} />
+      {/* Right leg */}
+      <rect x="9" y="12" width="2" height="3" fill={color} />
+      {/* Left arm */}
+      <rect x="3" y="7" width="2" height="4" fill={color} />
+      {/* Right arm */}
+      <rect x="11" y="7" width="2" height="4" fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * Government sprite - Capitol building with dome.
+ * Represents the fiscal authority.
+ */
+function GovernmentSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Dome */}
+      <rect x="6" y="1" width="4" height="2" fill={color} />
+      <rect x="5" y="3" width="6" height="1" fill={color} />
+      {/* Flag pole and flag */}
+      <rect x="7" y="0" width="2" height="1" fill={color} />
+      {/* Main building */}
+      <rect x="2" y="5" width="12" height="8" fill={color} />
+      {/* Pillars (cut out darker areas) */}
+      <rect x="3" y="6" width="2" height="6" fill={color} opacity="0.7" />
+      <rect x="7" y="6" width="2" height="6" fill={color} opacity="0.7" />
+      <rect x="11" y="6" width="2" height="6" fill={color} opacity="0.7" />
+      {/* Base */}
+      <rect x="1" y="13" width="14" height="2" fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * Central Bank sprite - Bank building with columns.
+ * Represents the monetary authority.
+ */
+function CentralBankSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Roof triangle */}
+      <polygon points="8,1 14,5 2,5" fill={color} />
+      {/* Main building */}
+      <rect x="2" y="5" width="12" height="9" fill={color} />
+      {/* Door */}
+      <rect x="6" y="9" width="4" height="5" fill={color} opacity="0.5" />
+      {/* Windows */}
+      <rect x="3" y="6" width="2" height="2" fill={color} opacity="0.6" />
+      <rect x="11" y="6" width="2" height="2" fill={color} opacity="0.6" />
+      {/* Base */}
+      <rect x="1" y="14" width="14" height="2" fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * Banking System sprite - Dollar sign.
+ * Represents commercial banking.
+ */
+function BankingSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Dollar sign vertical line */}
+      <rect x="7" y="1" width="2" height="14" fill={color} />
+      {/* Top curve */}
+      <rect x="4" y="3" width="8" height="2" fill={color} />
+      <rect x="4" y="5" width="3" height="2" fill={color} />
+      {/* Middle */}
+      <rect x="5" y="7" width="6" height="2" fill={color} />
+      {/* Bottom curve */}
+      <rect x="9" y="9" width="3" height="2" fill={color} />
+      <rect x="4" y="11" width="8" height="2" fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * Asset sprite - Factory building.
+ * Represents productive capital.
+ */
+function AssetSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Smokestack */}
+      <rect x="2" y="1" width="3" height="6" fill={color} />
+      {/* Smoke puffs */}
+      <rect x="1" y="0" width="2" height="2" fill={color} opacity="0.5" />
+      {/* Main building */}
+      <rect x="1" y="7" width="14" height="8" fill={color} />
+      {/* Roof saw pattern */}
+      <polygon points="6,4 10,7 6,7" fill={color} />
+      <polygon points="10,4 14,7 10,7" fill={color} />
+      {/* Door */}
+      <rect x="6" y="10" width="4" height="5" fill={color} opacity="0.5" />
+      {/* Windows */}
+      <rect x="2" y="9" width="2" height="2" fill={color} opacity="0.6" />
+      <rect x="12" y="9" width="2" height="2" fill={color} opacity="0.6" />
+    </svg>
+  );
+}
+
+/**
+ * Mineral Resource sprite - Crystal/gem shape.
+ */
+function MineralSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Crystal shape */}
+      <polygon points="8,1 12,6 10,15 6,15 4,6" fill={color} />
+      {/* Highlight */}
+      <polygon points="8,2 10,5 9,12 7,12 6,5" fill={color} opacity="0.7" />
+    </svg>
+  );
+}
+
+/**
+ * Grown Resource sprite - Plant/leaf shape.
+ */
+function GrownSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Stem */}
+      <rect x="7" y="8" width="2" height="7" fill={color} opacity="0.8" />
+      {/* Left leaf */}
+      <ellipse cx="5" cy="6" rx="4" ry="5" fill={color} />
+      {/* Right leaf */}
+      <ellipse cx="11" cy="6" rx="4" ry="5" fill={color} />
+      {/* Center */}
+      <circle cx="8" cy="5" r="2" fill={color} opacity="0.7" />
+    </svg>
+  );
+}
+
+/**
+ * Refined Resource sprite - Ingot/bar shape.
+ */
+function RefinedSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* 3D ingot shape */}
+      <polygon points="2,10 8,6 14,10 8,14" fill={color} />
+      <polygon points="2,10 8,6 8,3 2,7" fill={color} opacity="0.8" />
+      <polygon points="14,10 8,6 8,3 14,7" fill={color} opacity="0.6" />
+    </svg>
+  );
+}
+
+/**
+ * Manufactured Resource sprite - Box/package shape.
+ */
+function ManufacturedSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Box */}
+      <rect x="2" y="4" width="12" height="10" fill={color} />
+      {/* Top flap */}
+      <polygon points="2,4 8,1 14,4" fill={color} opacity="0.8" />
+      {/* Tape/seal */}
+      <rect x="7" y="1" width="2" height="13" fill={color} opacity="0.6" />
+      <rect x="2" y="8" width="12" height="2" fill={color} opacity="0.6" />
+    </svg>
+  );
+}
+
+/**
+ * EntitySprite - Renders the appropriate sprite for an entity type.
+ *
+ * Memoized for performance when rendering many entities.
+ */
+export const EntitySprite = memo(function EntitySprite({
+  type,
+  size = 24,
+  isHovered = false,
+  className = '',
+}: EntitySpriteProps) {
+  // Get color for this entity type
+  const color = ENTITY_COLORS[type] || '#6b7280';
+
+  // Common wrapper style with hover glow effect
+  const wrapperStyle: React.CSSProperties = {
+    display: 'inline-block',
+    filter: isHovered ? `drop-shadow(0 0 8px ${color})` : 'none',
+    transition: 'filter 0.15s ease',
+  };
+
+  // Render the appropriate sprite based on entity type
+  const renderSprite = () => {
+    switch (type) {
+      case 'PARTICIPANT':
+        return <ParticipantSprite color={color} size={size} />;
+      case 'GOVERNMENT':
+        return <GovernmentSprite color={color} size={size} />;
+      case 'CENTRAL_BANK':
+        return <CentralBankSprite color={color} size={size} />;
+      case 'BANKING_SYSTEM':
+        return <BankingSprite color={color} size={size} />;
+      case 'ASSET':
+        return <AssetSprite color={color} size={size} />;
+      case 'MINERAL_RESOURCE':
+        return <MineralSprite color={color} size={size} />;
+      case 'GROWN_RESOURCE':
+        return <GrownSprite color={color} size={size} />;
+      case 'REFINED_RESOURCE':
+        return <RefinedSprite color={color} size={size} />;
+      case 'MANUFACTURED_RESOURCE':
+        return <ManufacturedSprite color={color} size={size} />;
+      default:
+        // Default fallback - simple square
+        return (
+          <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+            <rect x="2" y="2" width="12" height="12" fill={color} />
+          </svg>
+        );
+    }
+  };
+
+  return (
+    <div style={wrapperStyle} className={className}>
+      {renderSprite()}
+    </div>
+  );
+});
+
+export default EntitySprite;

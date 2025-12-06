@@ -29,6 +29,18 @@ import { SimulationEngine } from '@/lib/engine/SimulationEngine';
 import { getBasePreset } from '@/lib/config/presets/base';
 
 /**
+ * Grid viewport state for pan/zoom in visual mode.
+ */
+interface GridViewport {
+  /** Pan offset X (pixels) */
+  x: number;
+  /** Pan offset Y (pixels) */
+  y: number;
+  /** Zoom scale (0.2 to 3.0) */
+  scale: number;
+}
+
+/**
  * UI-specific state that doesn't affect the simulation.
  */
 interface UIState {
@@ -42,6 +54,12 @@ interface UIState {
   sidebarCollapsed: boolean;
   /** Chart configuration */
   chartTimeRange: number;
+  /** Whether visual mode is active (dashboard hidden, grid interactive) */
+  isVisualModeActive: boolean;
+  /** Grid viewport state for pan/zoom */
+  gridViewport: GridViewport;
+  /** Currently hovered entity in visual mode */
+  hoveredEntityId: EntityId | null;
 }
 
 /**
@@ -78,6 +96,11 @@ interface SimulationStoreState {
   toggleSidebar: () => void;
   setChartTimeRange: (ticks: number) => void;
 
+  // Actions - Visual Mode
+  toggleVisualMode: () => void;
+  setGridViewport: (viewport: Partial<GridViewport>) => void;
+  setHoveredEntity: (id: EntityId | null) => void;
+
   // Actions - Persistence
   saveToLocalStorage: () => void;
   loadFromLocalStorage: () => boolean;
@@ -90,6 +113,15 @@ interface SimulationStoreState {
 }
 
 /**
+ * Default grid viewport state (centered with 1x zoom).
+ */
+const defaultGridViewport: GridViewport = {
+  x: 0,
+  y: 0,
+  scale: 1,
+};
+
+/**
  * Default UI state.
  */
 const defaultUIState: UIState = {
@@ -98,6 +130,9 @@ const defaultUIState: UIState = {
   entityFilter: {},
   sidebarCollapsed: false,
   chartTimeRange: 100,
+  isVisualModeActive: false,
+  gridViewport: { ...defaultGridViewport },
+  hoveredEntityId: null,
 };
 
 /**
@@ -356,6 +391,40 @@ export const useSimulationStore = create<SimulationStoreState>()(
         });
       },
 
+      // Visual Mode Actions
+
+      /**
+       * Toggles between visual mode and dashboard mode.
+       * In visual mode, the dashboard fades out and the grid becomes interactive.
+       */
+      toggleVisualMode: () => {
+        set((state) => {
+          state.ui.isVisualModeActive = !state.ui.isVisualModeActive;
+          // Clear hovered entity when switching modes
+          state.ui.hoveredEntityId = null;
+        });
+      },
+
+      /**
+       * Updates the grid viewport (pan/zoom state).
+       * Accepts partial updates to allow updating just x, y, or scale.
+       */
+      setGridViewport: (viewport: Partial<GridViewport>) => {
+        set((state) => {
+          state.ui.gridViewport = { ...state.ui.gridViewport, ...viewport };
+        });
+      },
+
+      /**
+       * Sets the currently hovered entity in visual mode.
+       * Used for tooltip display.
+       */
+      setHoveredEntity: (id: EntityId | null) => {
+        set((state) => {
+          state.ui.hoveredEntityId = id;
+        });
+      },
+
       // Persistence Actions
 
       /**
@@ -529,3 +598,24 @@ export const selectPopulation = (state: SimulationStoreState) =>
  */
 export const selectMoneySupply = (state: SimulationStoreState) =>
   state.state?.metrics.moneySupply ?? 0;
+
+/**
+ * Selector for checking if visual mode is active.
+ */
+export const selectIsVisualModeActive = (state: SimulationStoreState) =>
+  state.ui.isVisualModeActive;
+
+/**
+ * Selector for getting grid viewport state.
+ */
+export const selectGridViewport = (state: SimulationStoreState) =>
+  state.ui.gridViewport;
+
+/**
+ * Selector for getting hovered entity ID in visual mode.
+ */
+export const selectHoveredEntityId = (state: SimulationStoreState) =>
+  state.ui.hoveredEntityId;
+
+// Export the GridViewport type for use in other components
+export type { GridViewport };
