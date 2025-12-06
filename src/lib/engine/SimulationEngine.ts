@@ -52,6 +52,9 @@ import {
   FiscalSystem,
   DecaySystem,
 } from '@/lib/systems';
+import type { BankingSystem as BankingSystemType } from '@/lib/systems/BankingSystem';
+import type { MonetarySystem as MonetarySystemType } from '@/lib/systems/MonetarySystem';
+import type { MarketSystem as MarketSystemType } from '@/lib/systems/MarketSystem';
 
 /**
  * Base interface for simulation systems.
@@ -584,34 +587,39 @@ export class SimulationEngine {
   }
 
   /**
-   * Calculates all simulation metrics.
+   * Calculates all simulation metrics including gold standard and asset metrics.
    */
   private calculateMetrics(): SimulationMetrics {
     const tick = this.clock.getCurrentTick();
     const participants = this.entityManager.getByType('PARTICIPANT');
+    const assets = this.entityManager.getByType('ASSET');
 
     // Population metrics
     const population = participants.length;
-    const employed = participants.filter((p) => {
-      const labor = p.getComponent<LaborComponent>('LABOR');
-      return labor?.isEmployed;
-    }).length;
+    // In gold standard, everyone works - no traditional employment
+    const employed = population; // Everyone is "employed" (self-employed)
 
-    // Wealth metrics
+    // Wealth and gold metrics
     let totalWealth = 0;
+    let totalGoldInCirculation = 0;
     const wealths: number[] = [];
+
     for (const p of participants) {
       const wallet = p.getComponent<WalletComponent>('WALLET');
+      const inventory = p.getComponent<InventoryComponent>('INVENTORY');
       if (wallet) {
         totalWealth += wallet.balance;
         wealths.push(wallet.balance);
+      }
+      if (inventory) {
+        totalGoldInCirculation += inventory.getQuantity('Gold');
       }
     }
 
     // Gini coefficient calculation
     wealths.sort((a, b) => a - b);
     let gini = 0;
-    if (wealths.length > 0) {
+    if (wealths.length > 0 && totalWealth > 0) {
       let sumOfDifferences = 0;
       for (let i = 0; i < wealths.length; i++) {
         for (let j = 0; j < wealths.length; j++) {
@@ -625,39 +633,98 @@ export class SimulationEngine {
     const government = this.entityManager.getByType('GOVERNMENT')[0];
     const treasury = government?.getComponent<WalletComponent>('WALLET')?.balance || 0;
 
-    // Banking metrics
-    const bankingSystem = this.entityManager.getByType('BANKING_SYSTEM')[0];
-    const bankCapital = bankingSystem?.getComponent<WalletComponent>('WALLET')?.balance || 0;
+    // Banking system metrics
+    const bankingSystem = this.getSystem<BankingSystemType>('BankingSystem');
+    const bankGoldReserves = bankingSystem?.getGoldReserves() || 0;
+    const totalDeposits = bankingSystem?.getTotalDeposits() || 0;
+    const totalLoans = bankingSystem?.getTotalLoans() || 0;
 
     // Central bank metrics
     const centralBank = this.entityManager.getByType('CENTRAL_BANK')[0];
-    const cbReserves = centralBank?.getComponent<WalletComponent>('WALLET')?.balance || 0;
+    const cbWallet = centralBank?.getComponent<WalletComponent>('WALLET')?.balance || 0;
+    const monetarySystem = this.getSystem<MonetarySystemType>('MonetarySystem');
+    const centralBankGoldReserves = monetarySystem?.getGoldReserves() || 0;
+
+    // Asset metrics
+    let miningAssets = 0;
+    let farmingAssets = 0;
+    let industrialAssets = 0;
+
+    for (const asset of assets) {
+      const assetType = asset.getComponent<AssetTypeComponent>('ASSET_TYPE');
+      if (assetType) {
+        switch (assetType.assetType) {
+          case 'MINING':
+            miningAssets++;
+            break;
+          case 'FARMING':
+            farmingAssets++;
+            break;
+          case 'INDUSTRIAL':
+            industrialAssets++;
+            break;
+        }
+      }
+    }
+
+    // Market metrics
+    const marketSystem = this.getSystem<MarketSystemType>('MarketSystem');
+    const tradeVolumeThisTick = marketSystem?.getTickTradeVolume() || 0;
+    const tradeCountThisTick = marketSystem?.getTickTradeCount() || 0;
+    const averagePrices = marketSystem?.getAllPrices() || {};
 
     // Money supply (simplified: all wallet balances)
-    let moneySupply = totalWealth + treasury + bankCapital + cbReserves;
+    const moneySupply = totalWealth + treasury + cbWallet;
 
     return {
       tick,
       population,
-      births: 0, // Would track from events
+      births: 0,
       deaths: 0,
       employmentRate: population > 0 ? employed / population : 0,
       moneySupply,
-      velocity: 0, // Would calculate from transaction history
-      inflation: 0, // Would calculate from price history
-      totalDeposits: 0,
-      totalLoans: 0,
-      loanToDepositRatio: 0,
+      velocity: 0,
+      inflation: 0,
+
+      // Gold standard metrics
+      goldDiscoveredThisTick: 0, // Would track from events
+      goldConvertedThisTick: 0, // Would track from events
+      totalGoldInCirculation,
+      bankGoldReserves,
+      centralBankGoldReserves,
+
+      // Banking metrics
+      totalDeposits,
+      totalLoans,
+      loanToDepositRatio: totalDeposits > 0 ? totalLoans / totalDeposits : 0,
+
+      // Government metrics
       taxRevenue: 0,
       governmentSpending: 0,
       deficit: 0,
       treasury,
-      gdp: 0, // Would calculate from production
+
+      // Production metrics
+      gdp: 0,
       gdpGrowth: 0,
       totalProduction: {},
       totalConsumption: {},
-      averagePrices: {},
+
+      // Asset metrics
+      totalAssets: assets.length,
+      miningAssets,
+      farmingAssets,
+      industrialAssets,
+
+      // Market metrics
+      tradeVolumeThisTick,
+      tradeCountThisTick,
+
+      // Price metrics
+      averagePrices,
       priceIndex: 100,
+
+      // Wealth distribution
       giniCoefficient: Math.min(1, Math.max(0, gini)),
       averageWealth: population > 0 ? totalWealth / population : 0,
       medianWealth: wealths.length > 0 ? wealths[Math.floor(wealths.length / 2)] : 0,

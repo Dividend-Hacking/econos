@@ -810,6 +810,13 @@ export interface SimulationMetrics {
   velocity: number;
   inflation: number;
 
+  // Gold Standard Metrics
+  goldDiscoveredThisTick: number;
+  goldConvertedThisTick: number;
+  totalGoldInCirculation: number;
+  bankGoldReserves: number;
+  centralBankGoldReserves: number;
+
   // Banking
   totalDeposits: number;
   totalLoans: number;
@@ -826,6 +833,16 @@ export interface SimulationMetrics {
   gdpGrowth: number;
   totalProduction: Record<string, number>;
   totalConsumption: Record<string, number>;
+
+  // Assets
+  totalAssets: number;
+  miningAssets: number;
+  farmingAssets: number;
+  industrialAssets: number;
+
+  // Market
+  tradeVolumeThisTick: number;
+  tradeCountThisTick: number;
 
   // Prices
   averagePrices: Record<string, number>;
