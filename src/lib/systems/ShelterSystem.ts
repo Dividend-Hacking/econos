@@ -453,103 +453,64 @@ export class ShelterSystem implements System {
   }
 
   /**
-   * Finds the optimal location for a new shelter based on work location clustering.
-   * Prioritizes areas near farms/mines where participants naturally gather.
-   * Avoids placing shelters too close to existing operational shelters.
+   * Finds the optimal location for a new shelter using deterministic placement.
+   * ALWAYS returns a valid position - never returns null.
    *
-   * Performance: O(farms + mines + shelters) - avoids O(n²) participant loops.
-   * Returns null if no farms/mines exist yet (caller uses builder position fallback).
+   * Priority order:
+   * 1. Near farms (where people gather most)
+   * 2. Near mines (secondary work centers)
+   * 3. Map center (hub starting point if no work centers exist yet)
    *
-   * @returns Optimal position for shelter, or null if no suitable location found
+   * Shelters spiral outward from work centers based on existing shelter count.
+   * This creates organized, predictable shelter clusters around the settlement.
+   *
+   * @returns Position for new shelter (always valid, never null)
    */
-  private findOptimalShelterLocation(): { x: number; y: number } | null {
+  private findOptimalShelterLocation(): { x: number; y: number } {
+    const centerX = this.config.gridSize / 2;
+    const centerY = this.config.gridSize / 2;
+
     const farms = this.engine.entityManager.getByType('FARM_PLOT');
     const mines = this.engine.entityManager.getByType('MINE');
     const shelters = this.engine.entityManager.getByType('SHELTER');
+    const shelterCount = shelters.length;
 
-    // Only use actual work locations (farms and mines) as potential shelter sites
-    // Avoids O(n²) complexity from using all participants as work centers
-    const workCenters: Array<{ x: number; y: number; weight: number }> = [];
+    // Calculate deterministic offset based on shelter count
+    // Each new shelter is placed at a specific angle around the work center
+    const angle = shelterCount * (Math.PI / 3); // 60 degrees per shelter
+    const baseOffset = 80; // Distance from work center
+    const offsetMultiplier = Math.floor(shelterCount / 6); // Expand ring every 6 shelters
+    const offset = baseOffset + (offsetMultiplier * 60);
 
-    // Add farm positions (high weight - people spend most time here)
-    for (const farm of farms) {
-      const farmComp = farm.getComponent<FarmPlotComponent>('FARM_PLOT');
+    // Priority 1: Near first farm (main settlement hub)
+    if (farms.length > 0) {
+      const farmComp = farms[0].getComponent<FarmPlotComponent>('FARM_PLOT');
       if (farmComp) {
-        workCenters.push({ ...farmComp.position, weight: 3 });
+        return {
+          x: farmComp.position.x + Math.cos(angle) * offset,
+          y: farmComp.position.y + Math.sin(angle) * offset,
+        };
       }
     }
 
-    // Add mine positions (medium weight - miners cluster here)
-    for (const mine of mines) {
-      const mineComp = mine.getComponent<MineComponent>('MINE');
-      if (mineComp && mineComp.state !== 'DEPLETED') {
-        workCenters.push({ ...mineComp.position, weight: 2 });
+    // Priority 2: Near first mine (if no farms exist)
+    if (mines.length > 0) {
+      const mineComp = mines[0].getComponent<MineComponent>('MINE');
+      if (mineComp) {
+        return {
+          x: mineComp.position.x + Math.cos(angle) * offset,
+          y: mineComp.position.y + Math.sin(angle) * offset,
+        };
       }
     }
 
-    // Add existing OPERATIONAL shelters as placement options (lower weight)
-    // This ensures new shelters cluster with existing ones when no farms/mines exist
-    for (const shelter of shelters) {
-      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
-      if (shelterComp && shelterComp.isOperational()) {
-        workCenters.push({ ...shelterComp.position, weight: 1 });
-      }
-    }
-
-    // If no work centers exist (no farms, mines, or shelters), return null
-    // Caller will use builder's actual position as fallback (not random)
-    if (workCenters.length === 0) return null;
-
-    // Get existing operational shelter positions to avoid overlap
-    const existingShelterPositions: Array<{ x: number; y: number }> = [];
-    for (const shelter of shelters) {
-      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
-      if (shelterComp && shelterComp.isOperational()) {
-        existingShelterPositions.push(shelterComp.position);
-      }
-    }
-
-    // Score each work center based on:
-    // 1. Weight (farms > mines)
-    // 2. Distance from existing shelters (prefer unserved areas)
-    let bestCenter: { x: number; y: number } | null = null;
-    let bestScore = -Infinity;
-
-    for (const center of workCenters) {
-      let score = center.weight * 10;
-
-      // Check distance from existing shelters
-      let minShelterDistance = Infinity;
-      for (const shelterPos of existingShelterPositions) {
-        const dx = center.x - shelterPos.x;
-        const dy = center.y - shelterPos.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        minShelterDistance = Math.min(minShelterDistance, dist);
-      }
-
-      // Apply distance-based scoring (prefer unserved areas, but don't skip served ones)
-      // This allows multiple shelters to cluster around busy work centers
-      if (minShelterDistance < 150) {
-        // Very close to existing shelter - large penalty but still consider
-        score -= 20;
-      } else if (minShelterDistance < 300) {
-        // Moderately close - small penalty
-        score -= 10;
-      } else {
-        // Far from shelters - bonus for serving new area
-        score += 5;
-      }
-
-      // NOTE: Removed nearby participant counting loop - was O(n²) and caused browser hang
-      // Farms and mines naturally attract participants, so proximity scoring is implicit
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestCenter = { x: center.x, y: center.y };
-      }
-    }
-
-    return bestCenter;
+    // Priority 3: Map center (hub starting point)
+    // This ensures shelters start at center if built before farms/mines
+    // They will naturally be near farms/mines since those also start at center
+    return {
+      x: centerX + Math.cos(angle) * offset,
+      y: centerY + Math.sin(angle) * offset,
+    };
   }
 
   /**
@@ -713,16 +674,8 @@ export class ShelterSystem implements System {
 
       // Check if has enough resources to START construction
       if (stoneAmount >= this.config.stoneCost && ironAmount >= this.config.ironCost) {
-        // Find optimal location FIRST - only build if one exists
-        // Optimal locations are: farms, mines, or existing operational shelters
+        // Find optimal location - always returns valid position (near farms/mines/center)
         const optimalLocation = this.findOptimalShelterLocation();
-
-        // ONLY build if optimal location found (near farms, mines, or shelters)
-        // Never use builder's position as fallback - that results in random placement
-        // Skip this participant and continue checking others (or wait for farms/mines)
-        if (!optimalLocation) {
-          continue;
-        }
 
         // Consume resources and build at optimal location
         inventory.remove('Stone', this.config.stoneCost);
@@ -743,17 +696,8 @@ export class ShelterSystem implements System {
         const inventory = collector.getComponent<InventoryComponent>('INVENTORY');
 
         if (inventory) {
-          // Find optimal location FIRST - only build if one exists
-          // Optimal locations are: farms, mines, or existing operational shelters
+          // Find optimal location - always returns valid position (near farms/mines/center)
           const optimalLocation = this.findOptimalShelterLocation();
-
-          // ONLY build if optimal location found (near farms, mines, or shelters)
-          // Never use collector's position as fallback - that results in random placement
-          // If no optimal location, resources were already pooled but we skip construction
-          // and wait for farms/mines to be established
-          if (!optimalLocation) {
-            return;
-          }
 
           // Consume resources and build at optimal location
           inventory.remove('Stone', this.config.stoneCost);

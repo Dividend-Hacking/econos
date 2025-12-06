@@ -337,49 +337,58 @@ export class FarmingSystem implements System {
   }
 
   /**
-   * Creates a new farm plot, clustered near existing farms if possible.
-   * First farm is placed randomly; subsequent farms cluster within ~100px of existing ones.
+   * Creates a new farm plot using deterministic center-based spiral placement.
+   * First farm is at map center; subsequent farms spiral outward deterministically.
+   * This ensures all farms cluster together in a predictable, organized pattern.
    */
   private createFarm(tick: Tick): ReturnType<typeof this.engine.entityManager.create> | null {
     const farm = this.engine.entityManager.create('FARM_PLOT', tick);
     const padding = 200;
 
-    let x: number, y: number;
-
-    // Try to place near an existing farm to form clusters
+    // Calculate deterministic position based on existing farm count
     const existingFarms = this.engine.entityManager.getByType('FARM_PLOT');
-    if (existingFarms.length > 0) {
-      // Pick a random existing farm to cluster near
-      const targetFarm = this.engine.random.pick(existingFarms);
-      const targetComp = targetFarm?.getComponent<FarmPlotComponent>('FARM_PLOT');
+    const { x, y } = this.determineFarmPosition(existingFarms.length);
 
-      if (targetComp) {
-        // Place within ~100 pixels of the target farm
-        const offset = 100;
-        x = targetComp.position.x + this.engine.random.nextInt(-offset, offset);
-        y = targetComp.position.y + this.engine.random.nextInt(-offset, offset);
+    // Clamp to grid bounds
+    const clampedX = Math.max(padding, Math.min(this.config.gridSize - padding, x));
+    const clampedY = Math.max(padding, Math.min(this.config.gridSize - padding, y));
 
-        // Clamp to grid bounds
-        x = Math.max(padding, Math.min(this.config.gridSize - padding, x));
-        y = Math.max(padding, Math.min(this.config.gridSize - padding, y));
-      } else {
-        // Fallback to random position
-        x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
-        y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
-      }
-    } else {
-      // First farm - random position
-      x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
-      y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
-    }
-
-    const farmComponent = new FarmPlotComponent(x, y);
+    const farmComponent = new FarmPlotComponent(clampedX, clampedY);
     farm.addComponent(farmComponent);
     farm.name = `Farm ${farm.id.slice(-6)}`;
 
     this.engine.entityManager.indexComponent(farm.id, 'FARM_PLOT');
 
     return farm;
+  }
+
+  /**
+   * Calculates deterministic farm position using center-based spiral pattern.
+   * All farms spawn from map center and expand outward in a spiral.
+   * This creates an organized settlement that grows predictably.
+   *
+   * @param farmIndex - Number of existing farms (0 = first farm)
+   * @returns Position for the new farm
+   */
+  private determineFarmPosition(farmIndex: number): { x: number; y: number } {
+    const centerX = this.config.gridSize / 2;
+    const centerY = this.config.gridSize / 2;
+    const spacing = 120; // Space between farms in the spiral
+
+    if (farmIndex === 0) {
+      // First farm at exact center - this is the hub
+      return { x: centerX, y: centerY };
+    }
+
+    // Spiral outward from center using deterministic pattern
+    // Each farm is placed at a specific angle and distance based on index
+    const angle = farmIndex * 0.8; // ~45 degrees per farm (gradual spiral)
+    const distance = spacing * Math.sqrt(farmIndex); // Expand outward with sqrt for even distribution
+
+    return {
+      x: centerX + Math.cos(angle) * distance,
+      y: centerY + Math.sin(angle) * distance,
+    };
   }
 
   /**
