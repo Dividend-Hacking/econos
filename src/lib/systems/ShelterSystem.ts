@@ -487,8 +487,17 @@ export class ShelterSystem implements System {
       }
     }
 
-    // If no work centers exist, return null - caller will use builder position fallback
-    // This prevents O(n²) from using all participants as work centers
+    // Add existing OPERATIONAL shelters as placement options (lower weight)
+    // This ensures new shelters cluster with existing ones when no farms/mines exist
+    for (const shelter of shelters) {
+      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
+      if (shelterComp && shelterComp.isOperational()) {
+        workCenters.push({ ...shelterComp.position, weight: 1 });
+      }
+    }
+
+    // If no work centers exist (no farms, mines, or shelters), return null
+    // Caller will use builder's actual position as fallback (not random)
     if (workCenters.length === 0) return null;
 
     // Get existing operational shelter positions to avoid overlap
@@ -708,18 +717,15 @@ export class ShelterSystem implements System {
         inventory.remove('Stone', this.config.stoneCost);
         inventory.remove('Iron', this.config.ironCost);
 
-        // Find optimal location near work clusters (farms, mines) instead of builder position
+        // Find optimal location near work clusters (farms, mines, existing shelters)
+        // Falls back to builder's actual position if no work locations exist
+        // Never uses random placement
         const optimalLocation = this.findOptimalShelterLocation();
-        if (optimalLocation) {
-          this.startShelterConstruction(tick, optimalLocation, participant.id);
-        } else {
-          // Fallback to builder position if no optimal location found
-          const position = participant.getComponent<PositionComponent>('POSITION');
-          const builderPos = position ? { x: position.x, y: position.y } : {
-            x: this.engine.random.nextInt(200, this.config.gridSize - 200),
-            y: this.engine.random.nextInt(200, this.config.gridSize - 200),
-          };
-          this.startShelterConstruction(tick, builderPos, participant.id);
+        const position = participant.getComponent<PositionComponent>('POSITION');
+        const shelterPos = optimalLocation || (position ? { x: position.x, y: position.y } : null);
+
+        if (shelterPos) {
+          this.startShelterConstruction(tick, shelterPos, participant.id);
         }
 
         // Only start one shelter per tick to spread construction
@@ -740,18 +746,15 @@ export class ShelterSystem implements System {
           inventory.remove('Stone', this.config.stoneCost);
           inventory.remove('Iron', this.config.ironCost);
 
-          // Find optimal location near work clusters (farms, mines) instead of builder position
+          // Find optimal location near work clusters (farms, mines, existing shelters)
+          // Falls back to collector's actual position if no work locations exist
+          // Never uses random placement
           const optimalLocation = this.findOptimalShelterLocation();
-          if (optimalLocation) {
-            this.startShelterConstruction(tick, optimalLocation, collectorId);
-          } else {
-            // Fallback to collector position if no optimal location found
-            const position = collector.getComponent<PositionComponent>('POSITION');
-            const builderPos = position ? { x: position.x, y: position.y } : {
-              x: this.engine.random.nextInt(200, this.config.gridSize - 200),
-              y: this.engine.random.nextInt(200, this.config.gridSize - 200),
-            };
-            this.startShelterConstruction(tick, builderPos, collectorId);
+          const position = collector.getComponent<PositionComponent>('POSITION');
+          const shelterPos = optimalLocation || (position ? { x: position.x, y: position.y } : null);
+
+          if (shelterPos) {
+            this.startShelterConstruction(tick, shelterPos, collectorId);
           }
         }
       }
