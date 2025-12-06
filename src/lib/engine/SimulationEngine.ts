@@ -39,14 +39,21 @@ import {
   OwnershipComponent,
   OperationalComponent,
   AssetTypeComponent,
+  FamilyComponent,
+  FarmPlotComponent,
+  AnimalComponent,
 } from '@/lib/entities/base/Component';
 import {
   PopulationSystem,
+  ReproductionSystem,
   LaborSystem,
   AssetSystem,
+  FarmingSystem,
   ProductionSystem,
-  ConsumptionSystem,
+  HuntingSystem,
   MarketSystem,
+  FoodSystem,
+  ConsumptionSystem,
   BankingSystem,
   MonetarySystem,
   FiscalSystem,
@@ -166,21 +173,28 @@ export class SimulationEngine {
     // Create initial participants
     await this.createInitialPopulation();
 
-    // Create initial resources and assets
+    // Create initial resources, assets, animals, and farm plots
     this.createInitialResources();
     this.createInitialAssets();
+    this.createInitialAnimals();
+    this.createInitialFarms();
 
-    // Register all systems (they'll be initialized in the loop below)
-    this.registerSystem(new PopulationSystem());
-    this.registerSystem(new LaborSystem());
-    this.registerSystem(new AssetSystem());
-    this.registerSystem(new ProductionSystem());
-    this.registerSystem(new ConsumptionSystem());
-    this.registerSystem(new MarketSystem());
-    this.registerSystem(new BankingSystem());
-    this.registerSystem(new MonetarySystem());
-    this.registerSystem(new FiscalSystem());
-    this.registerSystem(new DecaySystem());
+    // Register all systems in priority order (they'll be initialized in the loop below)
+    // Priority order ensures proper causality in the 10-tick lifespan model
+    this.registerSystem(new PopulationSystem());     // 100: Aging, deaths, orphaning
+    this.registerSystem(new ReproductionSystem());   // 150: Adults create children
+    this.registerSystem(new LaborSystem());          // 200: Assign workers
+    this.registerSystem(new AssetSystem());          // 250: Asset management
+    this.registerSystem(new FarmingSystem());        // 280: Farm plot management
+    this.registerSystem(new ProductionSystem());     // 300: Resource production
+    this.registerSystem(new HuntingSystem());        // 350: Animal hunting
+    this.registerSystem(new MarketSystem());         // 400: Trading
+    this.registerSystem(new FoodSystem());           // 450: Food distribution
+    this.registerSystem(new ConsumptionSystem());    // 500: Other consumption
+    this.registerSystem(new BankingSystem());        // 600: Banking
+    this.registerSystem(new MonetarySystem());       // 700: Central bank
+    this.registerSystem(new FiscalSystem());         // 800: Taxes
+    this.registerSystem(new DecaySystem());          // 900: Asset decay
 
     // Initialize all registered systems
     for (const system of this.systems) {
@@ -455,6 +469,12 @@ export class SimulationEngine {
 
   /**
    * Creates the initial population of participants.
+   *
+   * In the 10-tick lifespan model:
+   * - All initial participants start as YOUNG_ADULT (age 3-5) or ADULT (age 6-8)
+   * - No children in initial population (they will be born via reproduction)
+   * - Each participant has a FamilyComponent for tracking family relationships
+   * - maxAge is always 10 (10-tick lifespan)
    */
   private async createInitialPopulation(): Promise<void> {
     const { population } = this.config;
@@ -462,11 +482,9 @@ export class SimulationEngine {
     for (let i = 0; i < population.initialCount; i++) {
       const participant = this.entityManager.create('PARTICIPANT', 0);
 
-      // Random age based on distribution
-      const age = this.random.nextInt(
-        population.ageDistribution.min,
-        population.ageDistribution.max
-      );
+      // Start participants at YOUNG_ADULT or ADULT stage (age 3-8)
+      // This ensures all initial participants can work
+      const age = this.random.nextInt(3, 8);
 
       // Random initial wealth using Pareto distribution for inequality
       const wealth = this.random.nextPareto(
@@ -495,17 +513,22 @@ export class SimulationEngine {
         SERVICE: primarySkill === 'SERVICE' ? 0.8 : this.random.nextFloat(0.2, 0.5),
       };
 
-      // Calculate max age (varies by individual)
-      const maxAge = this.random.nextInt(70, 90) * this.config.ticksPerDay * 365;
+      // In 10-tick lifespan model, maxAge is always 10
+      const maxAge = 10;
 
       // Add components
       participant.addComponent(new WalletComponent(cappedWealth));
       participant.addComponent(new InventoryComponent());
-      participant.addComponent(new LaborComponent(1, skills));
-      participant.addComponent(new NeedsComponent(100, 0.5));
-      participant.addComponent(
-        new LifespanComponent(age * this.config.ticksPerDay * 365, maxAge, 100, 0)
-      );
+      participant.addComponent(new LaborComponent(1, skills)); // All adults have labor capacity
+      participant.addComponent(new NeedsComponent(100, 1)); // Nutrition decay rate of 1 per tick
+      participant.addComponent(new LifespanComponent(age, maxAge, 100, 0));
+      participant.addComponent(new FamilyComponent(null)); // No parent (founding generation)
+
+      // Give initial food supply (enough for several ticks)
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+      if (inventory) {
+        inventory.add('food', this.random.nextInt(20, 50));
+      }
 
       // Index components
       for (const type of participant.getComponentTypes()) {
@@ -583,6 +606,55 @@ export class SimulationEngine {
         this.entityManager.indexComponent(asset.id, 'OPERATIONAL');
         this.entityManager.indexComponent(asset.id, 'LIFESPAN');
       }
+    }
+  }
+
+  /**
+   * Creates initial animals for hunting.
+   * Animals are spawned at random positions on the grid.
+   * Initial count is based on population size to ensure food availability.
+   */
+  private createInitialAnimals(): void {
+    const gridSize = 3000; // Match visual grid size
+    const padding = 100;
+
+    // Create roughly 1 animal per 5 participants, min 5, max 15 initially
+    const animalCount = Math.min(15, Math.max(5, Math.floor(this.config.population.initialCount / 5)));
+
+    for (let i = 0; i < animalCount; i++) {
+      const animal = this.entityManager.create('ANIMAL', 0);
+      animal.name = `Animal ${i + 1}`;
+
+      // Random position within the grid
+      const x = padding + this.random.nextInt(0, gridSize - padding * 2);
+      const y = padding + this.random.nextInt(0, gridSize - padding * 2);
+
+      animal.addComponent(new AnimalComponent(x, y));
+      this.entityManager.indexComponent(animal.id, 'ANIMAL');
+    }
+  }
+
+  /**
+   * Creates initial farm plots for agriculture.
+   * Farm plots start in EMPTY state, ready for farmers to plant.
+   */
+  private createInitialFarms(): void {
+    const gridSize = 3000; // Match visual grid size
+    const padding = 200;
+
+    // Create roughly 1 farm per 10 participants, min 3, max 10 initially
+    const farmCount = Math.min(10, Math.max(3, Math.floor(this.config.population.initialCount / 10)));
+
+    for (let i = 0; i < farmCount; i++) {
+      const farm = this.entityManager.create('FARM_PLOT', 0);
+      farm.name = `Farm Plot ${i + 1}`;
+
+      // Random position, spread out across the grid
+      const x = padding + this.random.nextInt(0, gridSize - padding * 2);
+      const y = padding + this.random.nextInt(0, gridSize - padding * 2);
+
+      farm.addComponent(new FarmPlotComponent(x, y));
+      this.entityManager.indexComponent(farm.id, 'FARM_PLOT');
     }
   }
 

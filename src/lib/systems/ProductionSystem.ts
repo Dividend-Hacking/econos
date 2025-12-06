@@ -23,6 +23,7 @@ import { AssetSystem } from './AssetSystem';
 import {
   InventoryComponent,
   LaborComponent,
+  LifespanComponent,
 } from '@/lib/entities/base/Component';
 
 /**
@@ -55,7 +56,8 @@ export class ProductionSystem implements System {
   }
 
   /**
-   * Main update - all participants work and produce.
+   * Main update - productive participants work and produce.
+   * Children (CHILD life stage) cannot work and are skipped.
    */
   update(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -63,8 +65,13 @@ export class ProductionSystem implements System {
     for (const participant of participants) {
       const labor = participant.getComponent<LaborComponent>('LABOR');
       const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
 
       if (!labor || !inventory) continue;
+
+      // Skip children who are not productive (CHILD life stage, age 0-2)
+      // Only YOUNG_ADULT, ADULT, and OLD can work
+      if (lifespan && !lifespan.isProductive()) continue;
 
       // Determine activity based on primary skill
       // For now, participants work in their highest skill area

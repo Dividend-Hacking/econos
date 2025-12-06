@@ -7,6 +7,9 @@
  *
  * Features:
  * - Random scatter positioning with consistent seeding
+ * - Life stage rendering for participants (CHILD, YOUNG_ADULT, ADULT, OLD)
+ * - Farm state rendering for farm plots (EMPTY, PLANTING, GROWING, HARVEST)
+ * - Position-aware rendering for animals and farm plots
  * - Hover detection for tooltip display
  * - Memoized for performance with many entities
  */
@@ -14,7 +17,7 @@
 'use client';
 
 import { memo, useMemo, useState, useCallback } from 'react';
-import type { SerializedEntity, EntityId } from '@/types';
+import type { SerializedEntity, EntityId, LifeStage, FarmState, LifespanComponentData, FarmPlotComponentData, AnimalComponentData } from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
 
@@ -67,6 +70,68 @@ function getEntityPosition(entityId: string, gridSize: number): { x: number; y: 
 const SPRITE_SIZE = 24;
 
 /**
+ * Extracts the life stage from a participant entity.
+ * Life stages: CHILD (age 0-2), YOUNG_ADULT (age 3-5), ADULT (age 6-8), OLD (age 9)
+ *
+ * @param entity - The entity to check
+ * @returns The life stage, or undefined if not a participant
+ */
+function getLifeStage(entity: SerializedEntity): LifeStage | undefined {
+  if (entity.type !== 'PARTICIPANT') return undefined;
+
+  const lifespan = entity.components['LIFESPAN'] as LifespanComponentData | undefined;
+  if (!lifespan) return undefined;
+
+  const age = lifespan.age;
+  if (age <= 2) return 'CHILD';
+  if (age <= 5) return 'YOUNG_ADULT';
+  if (age <= 8) return 'ADULT';
+  return 'OLD';
+}
+
+/**
+ * Extracts the farm state from a farm plot entity.
+ * Farm states: EMPTY, PLANTING, GROWING, HARVEST
+ *
+ * @param entity - The entity to check
+ * @returns The farm state, or undefined if not a farm plot
+ */
+function getFarmState(entity: SerializedEntity): FarmState | undefined {
+  if (entity.type !== 'FARM_PLOT') return undefined;
+
+  const farmPlot = entity.components['FARM_PLOT'] as FarmPlotComponentData | undefined;
+  return farmPlot?.state;
+}
+
+/**
+ * Gets the position for an entity.
+ * Animals and farm plots use their stored position; others use hash-based positioning.
+ *
+ * @param entity - The entity to position
+ * @param gridSize - The size of the grid
+ * @returns The position coordinates
+ */
+function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number): { x: number; y: number } {
+  // Check if entity has a position in its component (animals and farm plots)
+  if (entity.type === 'ANIMAL') {
+    const animalComp = entity.components['ANIMAL'] as AnimalComponentData | undefined;
+    if (animalComp?.position) {
+      return animalComp.position;
+    }
+  }
+
+  if (entity.type === 'FARM_PLOT') {
+    const farmComp = entity.components['FARM_PLOT'] as FarmPlotComponentData | undefined;
+    if (farmComp?.position) {
+      return farmComp.position;
+    }
+  }
+
+  // Default: use hash-based positioning
+  return getEntityPosition(entity.id, gridSize);
+}
+
+/**
  * EntityRenderer - Renders all entities with random scatter positioning.
  */
 export const EntityRenderer = memo(function EntityRenderer({
@@ -81,13 +146,15 @@ export const EntityRenderer = memo(function EntityRenderer({
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
   /**
-   * Calculate positions for all entities.
+   * Calculate positions and visual properties for all entities.
    * Memoized to avoid recalculating on every render.
    */
   const entityPositions = useMemo(() => {
     return entities.map((entity) => ({
       entity,
-      position: getEntityPosition(entity.id, gridSize),
+      position: getEntityPositionFromEntity(entity, gridSize),
+      lifeStage: getLifeStage(entity),
+      farmState: getFarmState(entity),
     }));
   }, [entities, gridSize]);
 
@@ -115,7 +182,7 @@ export const EntityRenderer = memo(function EntityRenderer({
   return (
     <>
       {/* Render all entities */}
-      {entityPositions.map(({ entity, position }) => (
+      {entityPositions.map(({ entity, position, lifeStage, farmState }) => (
         <div
           key={entity.id}
           className="absolute"
@@ -131,6 +198,8 @@ export const EntityRenderer = memo(function EntityRenderer({
             type={entity.type}
             size={SPRITE_SIZE}
             isHovered={hoveredEntity?.id === entity.id}
+            lifeStage={lifeStage}
+            farmState={farmState}
           />
         </div>
       ))}

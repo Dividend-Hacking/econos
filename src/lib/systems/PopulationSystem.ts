@@ -1,15 +1,20 @@
 /**
- * PopulationSystem - Birth and Death Management
+ * PopulationSystem - Aging and Death Management
  *
- * This system handles the lifecycle of participants:
- * - Births: New participants enter the economy
- * - Deaths: Participants exit due to age or health
- * - Demographics: Age progression each tick
+ * This system handles the lifecycle of participants in the 10-tick lifespan model:
+ * - Aging: Participants age one tick at a time
+ * - Deaths: Participants die at age 10 or when health reaches 0
+ * - Orphaning: When adults die, their children become orphans
+ * - Life stage transitions: Children gain work capacity when becoming young adults
  *
- * Birth and death rates are configurable and affect:
- * - Labor supply
- * - Consumer demand
- * - Wealth distribution (inheritance)
+ * Life stages (10-tick lifespan):
+ * - CHILD (age 0-2): Cannot work, needs to be fed by parents
+ * - YOUNG_ADULT (age 3-5): Can work, cannot reproduce
+ * - ADULT (age 6-8): Can work and reproduce
+ * - OLD (age 9): Can work, cannot reproduce
+ * - Death at age 10
+ *
+ * Note: Birth/reproduction is handled by ReproductionSystem.
  */
 
 import type { Tick } from '@/types';
@@ -21,10 +26,12 @@ import {
   LifespanComponent,
   LaborComponent,
   NeedsComponent,
+  FamilyComponent,
 } from '@/lib/entities/base/Component';
 
 /**
- * PopulationSystem class - manages participant births and deaths.
+ * PopulationSystem class - manages participant aging and deaths.
+ * Births are now handled by ReproductionSystem.
  */
 export class PopulationSystem implements System {
   readonly name = 'PopulationSystem';
@@ -41,12 +48,12 @@ export class PopulationSystem implements System {
 
   /**
    * Updates the system for one tick.
-   * Processes aging, deaths, and births.
+   * Processes aging, life stage transitions, and deaths.
    */
   update(tick: Tick): void {
     this.processAging(tick);
+    this.processLifeStageTransitions(tick);
     this.processDeaths(tick);
-    this.processBirths(tick);
   }
 
   /**
@@ -84,7 +91,52 @@ export class PopulationSystem implements System {
   }
 
   /**
+   * Handles life stage transitions.
+   * When a child becomes a young adult (age 3), they gain labor capacity.
+   * Also removes children from parent's dependency list when they become adults.
+   */
+  private processLifeStageTransitions(tick: Tick): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+
+    for (const participant of participants) {
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+      const labor = participant.getComponent<LaborComponent>('LABOR');
+      const family = participant.getComponent<FamilyComponent>('FAMILY');
+
+      if (!lifespan) continue;
+
+      // Check for transition from CHILD to YOUNG_ADULT (age 3)
+      // Children start with labor capacity 0, gain it at age 3
+      if (lifespan.age === 3 && labor && labor.capacity === 0) {
+        // Grant labor capacity - they can now work
+        labor.capacity = 1;
+
+        // If they had a parent, remove from parent's children list
+        if (family && family.parentId) {
+          const parent = this.engine.entityManager.get(family.parentId);
+          if (parent) {
+            const parentFamily = parent.getComponent<FamilyComponent>('FAMILY');
+            if (parentFamily) {
+              parentFamily.removeChild(participant.id);
+            }
+          }
+          // Clear parent reference - they are independent now
+          family.parentId = null;
+        }
+
+        // If orphan with caretaker, release caretaker
+        if (family && family.isOrphan && family.caretakerId) {
+          family.removeCaretaker();
+          family.isOrphan = false; // No longer needs orphan status
+        }
+      }
+    }
+  }
+
+  /**
    * Processes deaths for participants who have reached end of life.
+   * In the 10-tick lifespan model, death occurs at age 10 or when health <= 0.
+   * Handles orphaning of children when adults die.
    */
   private processDeaths(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -93,9 +145,16 @@ export class PopulationSystem implements System {
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
 
       if (lifespan && lifespan.shouldDie()) {
-        // Get participant's wealth
+        // Get participant's wealth and inventory
         const wallet = participant.getComponent<WalletComponent>('WALLET');
+        const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+        const family = participant.getComponent<FamilyComponent>('FAMILY');
         const wealth = wallet?.balance || 0;
+
+        // Handle orphaning of children
+        if (family && family.childrenIds.length > 0) {
+          this.orphanChildren(participant.id, family, inventory, tick);
+        }
 
         // Queue for removal
         this.engine.entityManager.queueRemoval(participant.id);
@@ -105,94 +164,58 @@ export class PopulationSystem implements System {
           sourceEntityId: participant.id,
           data: {
             age: lifespan.age,
+            lifeStage: lifespan.getLifeStage(),
             wealth,
-            causeOfDeath: lifespan.health <= 0 ? 'health' : 'age',
+            causeOfDeath: lifespan.health <= 0 ? 'starvation' : 'age',
           },
         });
-
-        // TODO: Distribute wealth to other participants (inheritance)
-        // For now, wealth is lost (simplification)
       }
     }
   }
 
   /**
-   * Processes births based on birth rate.
+   * Marks children as orphans and distributes parent's food to them.
+   *
+   * @param parentId - The ID of the dying parent
+   * @param family - The parent's FamilyComponent
+   * @param inventory - The parent's InventoryComponent
+   * @param tick - The current tick
    */
-  private processBirths(tick: Tick): void {
-    const participants = this.engine.entityManager.getByType('PARTICIPANT');
-    const population = participants.length;
-    const config = this.engine.config.population;
+  private orphanChildren(
+    parentId: string,
+    family: FamilyComponent,
+    inventory: InventoryComponent | undefined,
+    tick: Tick
+  ): void {
+    // Distribute parent's food equally among children
+    const foodAvailable = inventory?.getQuantity('food') || 0;
+    const childCount = family.childrenIds.length;
+    const foodPerChild = childCount > 0 ? Math.floor(foodAvailable / childCount) : 0;
 
-    // Calculate expected births this tick
-    // birthRate is per 1000 participants per tick
-    const expectedBirths = (population * config.birthRate) / 1000;
+    for (const childId of family.childrenIds) {
+      const child = this.engine.entityManager.get(childId);
+      if (!child) continue;
 
-    // Use random to determine actual births (Poisson-like)
-    const births = Math.floor(expectedBirths) +
-      (this.engine.random.next() < (expectedBirths % 1) ? 1 : 0);
+      const childFamily = child.getComponent<FamilyComponent>('FAMILY');
+      const childLifespan = child.getComponent<LifespanComponent>('LIFESPAN');
 
-    // Create new participants
-    for (let i = 0; i < births; i++) {
-      this.createParticipant(tick);
-    }
-  }
+      if (childFamily) {
+        // Only mark as orphan if still a child (age 0-2)
+        if (childLifespan && childLifespan.getLifeStage() === 'CHILD') {
+          childFamily.becomeOrphan();
 
-  /**
-   * Creates a new participant with randomized attributes.
-   */
-  private createParticipant(tick: Tick): void {
-    const config = this.engine.config.population;
-    const participant = this.engine.entityManager.create('PARTICIPANT', tick);
-
-    // New participants start at age 0 (but we'll make them 18 for working age)
-    const startAge = 18 * this.engine.config.ticksPerDay * 365;
-    const maxAge = this.engine.random.nextInt(70, 90) * this.engine.config.ticksPerDay * 365;
-
-    // Small starting wealth (young adult starting out)
-    const initialWealth = this.engine.random.nextFloat(50, 500);
-
-    // Determine primary skill
-    const skillRoll = this.engine.random.next();
-    let primarySkill = 'SERVICE';
-    let cumulative = 0;
-    for (const [skill, weight] of Object.entries(config.skillDistribution)) {
-      cumulative += weight;
-      if (skillRoll < cumulative) {
-        primarySkill = skill;
-        break;
+          // Give child their share of parent's food
+          if (foodPerChild > 0) {
+            const childInventory = child.getComponent<InventoryComponent>('INVENTORY');
+            if (childInventory) {
+              childInventory.add('food', foodPerChild);
+            }
+          }
+        } else {
+          // Child is already an adult, just clear parent reference
+          childFamily.parentId = null;
+        }
       }
     }
-
-    // Create skills
-    const skills: Record<string, number> = {
-      MINING: primarySkill === 'MINING' ? 0.7 : this.engine.random.nextFloat(0.1, 0.4),
-      FARMING: primarySkill === 'FARMING' ? 0.7 : this.engine.random.nextFloat(0.1, 0.4),
-      INDUSTRIAL: primarySkill === 'INDUSTRIAL' ? 0.7 : this.engine.random.nextFloat(0.1, 0.4),
-      SERVICE: primarySkill === 'SERVICE' ? 0.7 : this.engine.random.nextFloat(0.1, 0.4),
-    };
-
-    // Add components
-    participant.addComponent(new WalletComponent(initialWealth));
-    participant.addComponent(new InventoryComponent());
-    participant.addComponent(new LaborComponent(1, skills));
-    participant.addComponent(new NeedsComponent(100, 0.5));
-    participant.addComponent(new LifespanComponent(startAge, maxAge, 100, 0));
-
-    // Index components
-    for (const type of participant.getComponentTypes()) {
-      this.engine.entityManager.indexComponent(participant.id, type);
-    }
-
-    participant.addTag(primarySkill.toLowerCase());
-
-    // Emit birth event
-    this.engine.eventBus.emit('BIRTH', tick, {
-      targetEntityId: participant.id,
-      data: {
-        skill: primarySkill,
-        wealth: initialWealth,
-      },
-    });
   }
 }

@@ -15,7 +15,7 @@
  * A Bank might have: Wallet + Deposits + LoanPortfolio
  */
 
-import type { ComponentType, ComponentData } from '@/types';
+import type { ComponentType, ComponentData, LifeStage, FarmState } from '@/types';
 
 /**
  * Base Component class that all components extend.
@@ -340,6 +340,43 @@ export class LifespanComponent extends Component {
    */
   damage(amount: number): void {
     this.health = Math.max(0, this.health - amount);
+  }
+
+  /**
+   * Gets the life stage based on current age.
+   * Life stages in the 10-tick lifespan:
+   * - CHILD (age 0-2): Cannot work, only consumes food
+   * - YOUNG_ADULT (age 3-5): Can work, cannot reproduce
+   * - ADULT (age 6-8): Can work and reproduce
+   * - OLD (age 9): Can work, cannot reproduce
+   *
+   * @returns The current life stage
+   */
+  getLifeStage(): LifeStage {
+    if (this.age <= 2) return 'CHILD';
+    if (this.age <= 5) return 'YOUNG_ADULT';
+    if (this.age <= 8) return 'ADULT';
+    return 'OLD';
+  }
+
+  /**
+   * Checks if the participant is productive (can work).
+   * Children cannot work, all other life stages can.
+   *
+   * @returns True if the participant can work
+   */
+  isProductive(): boolean {
+    return this.getLifeStage() !== 'CHILD';
+  }
+
+  /**
+   * Checks if the participant can reproduce.
+   * Only adults (age 6-8) can have children.
+   *
+   * @returns True if the participant can reproduce
+   */
+  canReproduce(): boolean {
+    return this.getLifeStage() === 'ADULT';
   }
 
   serialize(): ComponentData {
@@ -799,5 +836,269 @@ export class AssetTypeComponent extends Component {
 
   clone(): AssetTypeComponent {
     return new AssetTypeComponent(this.assetType, this.name, this.outputType);
+  }
+}
+
+/**
+ * FamilyComponent - Tracks family relationships for the lifespan system.
+ *
+ * Used to:
+ * - Link parents to children (for food distribution)
+ * - Track orphan status (for community care)
+ * - Manage caretaker assignments for orphans
+ *
+ * In the 10-tick lifespan model:
+ * - Adults (age 6-8) can reproduce and have children
+ * - Parents must feed their children (10 food/tick each)
+ * - If a parent dies, children become orphans
+ * - Orphans can be adopted by other adults with excess food
+ */
+export class FamilyComponent extends Component {
+  readonly type = 'FAMILY' as const;
+
+  /** ID of parent entity (null if founding adult or orphan) */
+  parentId: string | null;
+  /** IDs of children entities (those this participant must feed) */
+  childrenIds: string[];
+  /** Whether this participant is an orphan (parent died while they were a child) */
+  isOrphan: boolean;
+  /** ID of caretaker if orphan and being cared for by another adult */
+  caretakerId: string | null;
+
+  constructor(parentId: string | null = null) {
+    super();
+    this.parentId = parentId;
+    this.childrenIds = [];
+    this.isOrphan = false;
+    this.caretakerId = null;
+  }
+
+  /**
+   * Adds a child to this participant's dependents.
+   *
+   * @param childId - The ID of the child to add
+   */
+  addChild(childId: string): void {
+    if (!this.childrenIds.includes(childId)) {
+      this.childrenIds.push(childId);
+    }
+  }
+
+  /**
+   * Removes a child from this participant's dependents.
+   * Used when a child becomes an adult or dies.
+   *
+   * @param childId - The ID of the child to remove
+   */
+  removeChild(childId: string): void {
+    const index = this.childrenIds.indexOf(childId);
+    if (index !== -1) {
+      this.childrenIds.splice(index, 1);
+    }
+  }
+
+  /**
+   * Gets the number of dependents this participant must feed.
+   *
+   * @returns Number of children
+   */
+  getDependentCount(): number {
+    return this.childrenIds.length;
+  }
+
+  /**
+   * Sets this participant as an orphan.
+   * Called when the parent dies while this participant is still a child.
+   */
+  becomeOrphan(): void {
+    this.isOrphan = true;
+    this.parentId = null;
+  }
+
+  /**
+   * Assigns a caretaker to this orphan.
+   *
+   * @param caretakerId - The ID of the adult taking care of this orphan
+   */
+  assignCaretaker(caretakerId: string): void {
+    this.caretakerId = caretakerId;
+  }
+
+  /**
+   * Removes caretaker assignment (orphan became adult or caretaker died).
+   */
+  removeCaretaker(): void {
+    this.caretakerId = null;
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      parentId: this.parentId,
+      childrenIds: [...this.childrenIds],
+      isOrphan: this.isOrphan,
+      caretakerId: this.caretakerId,
+    };
+  }
+
+  clone(): FamilyComponent {
+    const copy = new FamilyComponent(this.parentId);
+    copy.childrenIds = [...this.childrenIds];
+    copy.isOrphan = this.isOrphan;
+    copy.caretakerId = this.caretakerId;
+    return copy;
+  }
+}
+
+/**
+ * FarmPlotComponent - Tracks farm plot state in the 3-tick growth cycle.
+ *
+ * Farm plots progress through states:
+ * 1. EMPTY - Ready to be planted by a farmer
+ * 2. PLANTING - Tick 1 of growth cycle
+ * 3. GROWING - Tick 2 of growth cycle
+ * 4. HARVEST - Tick 3, ready to harvest (yields 100 food)
+ *
+ * After harvest, the plot returns to EMPTY.
+ * Only productive participants (YOUNG_ADULT, ADULT, OLD) can farm.
+ */
+export class FarmPlotComponent extends Component {
+  readonly type = 'FARM_PLOT' as const;
+
+  /** Current state of the farm plot */
+  state: FarmState;
+  /** Number of ticks in the current state */
+  ticksInState: number;
+  /** ID of the farmer tending this plot (null if unassigned) */
+  farmerId: string | null;
+  /** Food yield when harvested (default 100) */
+  harvestYield: number;
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+
+  constructor(x: number = 0, y: number = 0) {
+    super();
+    this.state = 'EMPTY';
+    this.ticksInState = 0;
+    this.farmerId = null;
+    this.harvestYield = 100;
+    this.position = { x, y };
+  }
+
+  /**
+   * Advances the farm plot to the next state in the growth cycle.
+   * EMPTY -> PLANTING -> GROWING -> HARVEST -> EMPTY
+   *
+   * @returns The new state after advancement
+   */
+  advanceState(): FarmState {
+    switch (this.state) {
+      case 'EMPTY':
+        this.state = 'PLANTING';
+        break;
+      case 'PLANTING':
+        this.state = 'GROWING';
+        break;
+      case 'GROWING':
+        this.state = 'HARVEST';
+        break;
+      case 'HARVEST':
+        this.state = 'EMPTY';
+        this.farmerId = null; // Release the farmer after harvest
+        break;
+    }
+    this.ticksInState = 0;
+    return this.state;
+  }
+
+  /**
+   * Resets the farm plot to empty state.
+   * Called after harvest is collected.
+   */
+  reset(): void {
+    this.state = 'EMPTY';
+    this.ticksInState = 0;
+    this.farmerId = null;
+  }
+
+  /**
+   * Checks if the plot is ready to be harvested.
+   */
+  isReadyToHarvest(): boolean {
+    return this.state === 'HARVEST';
+  }
+
+  /**
+   * Checks if the plot needs a farmer to begin planting.
+   */
+  needsFarmer(): boolean {
+    return this.state === 'EMPTY' && this.farmerId === null;
+  }
+
+  /**
+   * Assigns a farmer to this plot.
+   *
+   * @param farmerId - The ID of the farmer to assign
+   */
+  assignFarmer(farmerId: string): void {
+    this.farmerId = farmerId;
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      state: this.state,
+      ticksInState: this.ticksInState,
+      farmerId: this.farmerId,
+      harvestYield: this.harvestYield,
+      position: { ...this.position },
+    };
+  }
+
+  clone(): FarmPlotComponent {
+    const copy = new FarmPlotComponent(this.position.x, this.position.y);
+    copy.state = this.state;
+    copy.ticksInState = this.ticksInState;
+    copy.farmerId = this.farmerId;
+    copy.harvestYield = this.harvestYield;
+    return copy;
+  }
+}
+
+/**
+ * AnimalComponent - Properties for huntable animals.
+ *
+ * Animals:
+ * - Spawn randomly on the map
+ * - Can be hunted by productive participants (YOUNG_ADULT, ADULT, OLD)
+ * - Yield 100 food when successfully hunted
+ * - Respawn over time to maintain ecosystem balance
+ */
+export class AnimalComponent extends Component {
+  readonly type = 'ANIMAL' as const;
+
+  /** Food yield when hunted (default 100) */
+  foodYield: number;
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+
+  constructor(x: number = 0, y: number = 0) {
+    super();
+    this.foodYield = 100;
+    this.position = { x, y };
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      foodYield: this.foodYield,
+      position: { ...this.position },
+    };
+  }
+
+  clone(): AnimalComponent {
+    const copy = new AnimalComponent(this.position.x, this.position.y);
+    copy.foodYield = this.foodYield;
+    return copy;
   }
 }

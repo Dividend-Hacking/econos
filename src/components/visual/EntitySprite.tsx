@@ -18,15 +18,21 @@
 import { memo } from 'react';
 import type { EntityType } from '@/types';
 
+import type { LifeStage, FarmState } from '@/types';
+
 /**
  * Terminal color palette matching Bloomberg aesthetic.
  */
 const ENTITY_COLORS: Record<string, string> = {
   PARTICIPANT: '#10b981',      // Terminal green
+  PARTICIPANT_CHILD: '#86efac', // Light green for children
+  PARTICIPANT_OLD: '#9ca3af',   // Gray for elderly
   GOVERNMENT: '#8b5cf6',       // Purple
   CENTRAL_BANK: '#eab308',     // Gold
   BANKING_SYSTEM: '#06b6d4',   // Cyan
   ASSET: '#f59e0b',            // Amber
+  ANIMAL: '#d97706',           // Amber brown for animals
+  FARM_PLOT: '#84cc16',        // Lime green for farms
   MINERAL_RESOURCE: '#6b7280', // Gray
   GROWN_RESOURCE: '#22c55e',   // Green
   REFINED_RESOURCE: '#94a3b8', // Silver
@@ -45,6 +51,10 @@ interface EntitySpriteProps {
   isHovered?: boolean;
   /** Optional className for additional styling */
   className?: string;
+  /** Life stage for participant entities (affects sprite appearance) */
+  lifeStage?: LifeStage;
+  /** Farm state for farm plot entities (affects sprite appearance) */
+  farmState?: FarmState;
 }
 
 /**
@@ -226,8 +236,155 @@ function ManufacturedSprite({ color, size }: { color: string; size: number }) {
 }
 
 /**
+ * Child sprite - Smaller person icon (light green).
+ * Represents children in the CHILD life stage (age 0-2).
+ */
+function ChildSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Small head */}
+      <rect x="6" y="4" width="4" height="3" fill={color} />
+      {/* Small body */}
+      <rect x="6" y="8" width="4" height="4" fill={color} />
+      {/* Left leg */}
+      <rect x="6" y="12" width="2" height="2" fill={color} />
+      {/* Right leg */}
+      <rect x="8" y="12" width="2" height="2" fill={color} />
+      {/* Left arm */}
+      <rect x="4" y="8" width="2" height="3" fill={color} />
+      {/* Right arm */}
+      <rect x="10" y="8" width="2" height="3" fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * Old sprite - Person with cane icon (gray).
+ * Represents elderly participants in the OLD life stage (age 9).
+ */
+function OldSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Head */}
+      <rect x="6" y="2" width="4" height="4" fill={color} />
+      {/* Body (hunched) */}
+      <rect x="5" y="7" width="5" height="5" fill={color} />
+      {/* Left leg */}
+      <rect x="5" y="12" width="2" height="3" fill={color} />
+      {/* Right leg */}
+      <rect x="8" y="12" width="2" height="3" fill={color} />
+      {/* Left arm */}
+      <rect x="3" y="8" width="2" height="3" fill={color} />
+      {/* Cane */}
+      <rect x="11" y="7" width="1" height="8" fill={color} opacity="0.8" />
+      <rect x="10" y="7" width="3" height="1" fill={color} opacity="0.8" />
+    </svg>
+  );
+}
+
+/**
+ * Animal sprite - Deer/rabbit shape.
+ * Represents huntable animals on the map.
+ */
+function AnimalSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Body */}
+      <ellipse cx="8" cy="9" rx="5" ry="3" fill={color} />
+      {/* Head */}
+      <rect x="11" y="6" width="3" height="3" fill={color} />
+      {/* Ears */}
+      <rect x="12" y="3" width="1" height="3" fill={color} />
+      <rect x="14" y="4" width="1" height="2" fill={color} />
+      {/* Legs */}
+      <rect x="4" y="11" width="2" height="4" fill={color} />
+      <rect x="6" y="12" width="2" height="3" fill={color} />
+      <rect x="9" y="11" width="2" height="4" fill={color} />
+      <rect x="11" y="12" width="2" height="3" fill={color} />
+      {/* Tail */}
+      <rect x="2" y="8" width="2" height="2" fill={color} opacity="0.7" />
+    </svg>
+  );
+}
+
+/**
+ * Farm plot sprite - Different appearances based on growth state.
+ * States: EMPTY (brown dirt), PLANTING (seeds), GROWING (sprout), HARVEST (wheat)
+ */
+function FarmPlotSprite({
+  color,
+  size,
+  state = 'EMPTY',
+}: {
+  color: string;
+  size: number;
+  state?: FarmState;
+}) {
+  const dirtColor = '#8B4513'; // Brown for soil
+  const seedColor = '#654321'; // Dark brown for seeds
+  const sproutColor = '#22c55e'; // Green for growing
+  const wheatColor = '#eab308'; // Gold for harvest
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Base soil/plot */}
+      <rect x="1" y="10" width="14" height="5" fill={dirtColor} />
+      <rect x="2" y="9" width="12" height="2" fill={dirtColor} opacity="0.7" />
+
+      {state === 'EMPTY' && (
+        <>
+          {/* Empty plot - just soil with lines */}
+          <rect x="3" y="11" width="10" height="1" fill="#654321" opacity="0.5" />
+          <rect x="3" y="13" width="10" height="1" fill="#654321" opacity="0.5" />
+        </>
+      )}
+
+      {state === 'PLANTING' && (
+        <>
+          {/* Seeds in rows */}
+          <circle cx="4" cy="11" r="1" fill={seedColor} />
+          <circle cx="8" cy="11" r="1" fill={seedColor} />
+          <circle cx="12" cy="11" r="1" fill={seedColor} />
+          <circle cx="6" cy="13" r="1" fill={seedColor} />
+          <circle cx="10" cy="13" r="1" fill={seedColor} />
+        </>
+      )}
+
+      {state === 'GROWING' && (
+        <>
+          {/* Small sprouts */}
+          <rect x="4" y="7" width="1" height="4" fill={sproutColor} />
+          <rect x="3" y="6" width="1" height="2" fill={sproutColor} opacity="0.7" />
+          <rect x="8" y="6" width="1" height="5" fill={sproutColor} />
+          <rect x="7" y="5" width="1" height="2" fill={sproutColor} opacity="0.7" />
+          <rect x="12" y="7" width="1" height="4" fill={sproutColor} />
+          <rect x="11" y="6" width="1" height="2" fill={sproutColor} opacity="0.7" />
+        </>
+      )}
+
+      {state === 'HARVEST' && (
+        <>
+          {/* Full grown wheat stalks */}
+          <rect x="3" y="2" width="1" height="9" fill={wheatColor} />
+          <rect x="2" y="2" width="3" height="2" fill={wheatColor} />
+          <rect x="7" y="1" width="1" height="10" fill={wheatColor} />
+          <rect x="6" y="1" width="3" height="2" fill={wheatColor} />
+          <rect x="11" y="2" width="1" height="9" fill={wheatColor} />
+          <rect x="10" y="2" width="3" height="2" fill={wheatColor} />
+          {/* Wheat heads */}
+          <circle cx="3" cy="2" r="1.5" fill={wheatColor} opacity="0.8" />
+          <circle cx="7" cy="1" r="1.5" fill={wheatColor} opacity="0.8" />
+          <circle cx="11" cy="2" r="1.5" fill={wheatColor} opacity="0.8" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
  * EntitySprite - Renders the appropriate sprite for an entity type.
  *
+ * Handles life stages for participants and growth states for farm plots.
  * Memoized for performance when rendering many entities.
  */
 export const EntitySprite = memo(function EntitySprite({
@@ -235,9 +392,20 @@ export const EntitySprite = memo(function EntitySprite({
   size = 24,
   isHovered = false,
   className = '',
+  lifeStage,
+  farmState,
 }: EntitySpriteProps) {
-  // Get color for this entity type
-  const color = ENTITY_COLORS[type] || '#6b7280';
+  // Determine color based on entity type and life stage
+  let color = ENTITY_COLORS[type] || '#6b7280';
+
+  // Override color for participant life stages
+  if (type === 'PARTICIPANT') {
+    if (lifeStage === 'CHILD') {
+      color = ENTITY_COLORS.PARTICIPANT_CHILD;
+    } else if (lifeStage === 'OLD') {
+      color = ENTITY_COLORS.PARTICIPANT_OLD;
+    }
+  }
 
   // Common wrapper style with hover glow effect
   const wrapperStyle: React.CSSProperties = {
@@ -246,10 +414,18 @@ export const EntitySprite = memo(function EntitySprite({
     transition: 'filter 0.15s ease',
   };
 
-  // Render the appropriate sprite based on entity type
+  // Render the appropriate sprite based on entity type and life stage
   const renderSprite = () => {
     switch (type) {
       case 'PARTICIPANT':
+        // Use different sprites based on life stage
+        if (lifeStage === 'CHILD') {
+          return <ChildSprite color={color} size={size} />;
+        }
+        if (lifeStage === 'OLD') {
+          return <OldSprite color={color} size={size} />;
+        }
+        // YOUNG_ADULT and ADULT use the default participant sprite
         return <ParticipantSprite color={color} size={size} />;
       case 'GOVERNMENT':
         return <GovernmentSprite color={color} size={size} />;
@@ -259,6 +435,10 @@ export const EntitySprite = memo(function EntitySprite({
         return <BankingSprite color={color} size={size} />;
       case 'ASSET':
         return <AssetSprite color={color} size={size} />;
+      case 'ANIMAL':
+        return <AnimalSprite color={color} size={size} />;
+      case 'FARM_PLOT':
+        return <FarmPlotSprite color={color} size={size} state={farmState} />;
       case 'MINERAL_RESOURCE':
         return <MineralSprite color={color} size={size} />;
       case 'GROWN_RESOURCE':

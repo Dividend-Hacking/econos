@@ -39,7 +39,28 @@ export type EntityType =
   | 'GROWN_RESOURCE'    // Renewable agricultural/industrial resources
   | 'REFINED_RESOURCE'  // Processed raw materials
   | 'MANUFACTURED_RESOURCE' // Final products (productive or desired)
-  | 'ASSET';            // Buildings and equipment
+  | 'ASSET'             // Buildings and equipment
+  | 'ANIMAL'            // Huntable animals that spawn on the map
+  | 'FARM_PLOT';        // Farmable plots with growth cycles
+
+/**
+ * Life stages for participants in the 10-tick lifespan.
+ * Each stage has different capabilities:
+ * - CHILD (0-2): Consumes food, cannot work
+ * - YOUNG_ADULT (3-5): Can work, cannot reproduce
+ * - ADULT (6-8): Can work and reproduce
+ * - OLD (9): Can work, cannot reproduce
+ */
+export type LifeStage = 'CHILD' | 'YOUNG_ADULT' | 'ADULT' | 'OLD';
+
+/**
+ * Farm plot states in the 3-tick farming cycle.
+ * - EMPTY: Plot is ready to be planted
+ * - PLANTING: Tick 1 - seeds being planted
+ * - GROWING: Tick 2 - crops are growing
+ * - HARVEST: Tick 3 - crops ready to harvest (yields 100 food)
+ */
+export type FarmState = 'EMPTY' | 'PLANTING' | 'GROWING' | 'HARVEST';
 
 /**
  * Types of assets in the simulation.
@@ -122,7 +143,20 @@ export type EventType =
   | 'ASSET_BUILT'           // New asset constructed
   | 'ASSET_DECAYED'         // Asset health decreased
   | 'ASSET_DESTROYED'       // Asset reached end of life
-  | 'ASSET_UPGRADED';       // Asset level increased
+  | 'ASSET_UPGRADED'        // Asset level increased
+
+  // Lifespan & Family events
+  | 'REPRODUCTION'          // Adult had a child
+  | 'ADOPTION'              // Orphan was adopted by another adult
+  | 'STARVATION'            // Participant took starvation damage
+
+  // Hunting events
+  | 'HUNT'                  // Participant hunted an animal
+  | 'ANIMAL_SPAWN'          // New animal spawned on the map
+
+  // Farming events
+  | 'FARM_PLANTED'          // Farm plot was planted
+  | 'FARM_HARVESTED';       // Farm plot was harvested for food
 
 /**
  * Structure of events emitted by the simulation.
@@ -202,7 +236,14 @@ export type ComponentType =
   // Asset components
   | 'ASSET_TYPE'          // Type of asset
   | 'OPERATIONAL'         // Requires operators
-  | 'OWNERSHIP';          // Has an owner
+  | 'OWNERSHIP'           // Has an owner
+
+  // Lifespan & Family components
+  | 'FAMILY'              // Family relationships (parent, children, orphan status)
+
+  // Animal & Farming components
+  | 'ANIMAL'              // Animal properties (food yield, position)
+  | 'FARM_PLOT';          // Farm plot state (planting, growing, harvest)
 
 /**
  * Base component data structure.
@@ -538,6 +579,52 @@ export interface ProductionComponentData extends ComponentData {
   baseRate: number;
   /** Current production rate (affected by efficiency, staffing) */
   currentRate: number;
+}
+
+/**
+ * Family component - tracks family relationships for the lifespan system.
+ * Used to link parents to children and manage orphan care.
+ */
+export interface FamilyComponentData extends ComponentData {
+  type: 'FAMILY';
+  /** ID of parent entity (null if orphan or founding adult) */
+  parentId: EntityId | null;
+  /** IDs of children entities */
+  childrenIds: EntityId[];
+  /** Whether this participant is an orphan (parent died while they were a child) */
+  isOrphan: boolean;
+  /** ID of caretaker if orphan and being cared for */
+  caretakerId: EntityId | null;
+}
+
+/**
+ * Animal component - properties for huntable animals.
+ * Animals spawn on the map and can be hunted for food.
+ */
+export interface AnimalComponentData extends ComponentData {
+  type: 'ANIMAL';
+  /** Food yield when hunted (default 100) */
+  foodYield: number;
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+}
+
+/**
+ * Farm plot component - tracks farm state in the 3-tick growth cycle.
+ * Farm plots progress: EMPTY -> PLANTING -> GROWING -> HARVEST -> EMPTY
+ */
+export interface FarmPlotComponentData extends ComponentData {
+  type: 'FARM_PLOT';
+  /** Current state of the farm plot */
+  state: FarmState;
+  /** Ticks spent in current state */
+  ticksInState: number;
+  /** ID of the farmer tending this plot (null if unassigned) */
+  farmerId: EntityId | null;
+  /** Food yield when harvested (default 100) */
+  harvestYield: number;
+  /** Position on the visual grid */
+  position: { x: number; y: number };
 }
 
 // =============================================================================
