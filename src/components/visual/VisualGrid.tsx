@@ -191,7 +191,7 @@ export function VisualGrid({ entities }: VisualGridProps) {
       {/* Visual mode indicator - shows current zoom level and hints */}
       {isVisualModeActive && (
         <div className="absolute bottom-4 right-4 px-3 py-1.5 bg-white/5 backdrop-blur-sm rounded-lg text-xs text-white/40 font-mono">
-          {(viewport.scale * 100).toFixed(0)}% | Double-click to reset | ESC to exit
+          {((viewport?.scale ?? 1) * 100).toFixed(0)}% | Double-click to reset | ESC to exit
         </div>
       )}
     </div>
