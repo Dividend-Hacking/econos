@@ -287,6 +287,8 @@ export class FarmingSystem implements System {
 
   /**
    * Updates a farmer's position to be at their assigned farm.
+   * Only repositions if the farmer is moving to a different farm,
+   * preventing visual "jittering" when staying on the same plot.
    */
   private updateFarmerPosition(
     farmer: any,
@@ -303,7 +305,10 @@ export class FarmingSystem implements System {
       this.engine.entityManager.indexComponent(farmer.id, 'POSITION');
     }
 
-    position.setWorkLocation(farmPlotId, farmPosition);
+    // Only reposition if moving to a different work location
+    if (position.workLocationId !== farmPlotId) {
+      position.setWorkLocation(farmPlotId, farmPosition);
+    }
   }
 
   /**
