@@ -27,6 +27,7 @@ import {
   LifespanComponent,
   NeedsComponent,
   FamilyComponent,
+  PositionComponent,
 } from '@/lib/entities/base/Component';
 import type { MiningSystem } from './MiningSystem';
 
@@ -78,6 +79,9 @@ export class FoodSystem implements System {
    * Processes food consumption in priority order.
    */
   update(tick: Tick): void {
+    // 0. Update child positions to follow their parents
+    this.updateChildPositions();
+
     // 1. Parents feed their children
     this.feedChildren(tick);
 
@@ -89,6 +93,40 @@ export class FoodSystem implements System {
 
     // 4. Apply starvation damage to those who couldn't eat
     this.processStarvation(tick);
+  }
+
+  /**
+   * Updates child positions to follow their parent.
+   * Children (age 0-2) can't work, so they stay with their parent
+   * who is their source of food.
+   */
+  private updateChildPositions(): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+
+    for (const participant of participants) {
+      const family = participant.getComponent<FamilyComponent>('FAMILY');
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+
+      // Only process children (CHILD life stage)
+      if (!family || !lifespan || lifespan.getLifeStage() !== 'CHILD') continue;
+
+      // Skip orphans (no parent to follow)
+      if (family.isOrphan || !family.parentId) continue;
+
+      const parent = this.engine.entityManager.get(family.parentId);
+      if (!parent) continue;
+
+      const parentPosition = parent.getComponent<PositionComponent>('POSITION');
+      const childPosition = participant.getComponent<PositionComponent>('POSITION');
+
+      if (parentPosition && childPosition) {
+        // Follow parent with slight offset to not overlap completely
+        const angle = Math.random() * Math.PI * 2;
+        const offset = 15 + Math.random() * 10; // 15-25px from parent
+        childPosition.x = parentPosition.x + Math.cos(angle) * offset;
+        childPosition.y = parentPosition.y + Math.sin(angle) * offset;
+      }
+    }
   }
 
   /**

@@ -25,6 +25,7 @@ import {
   LaborComponent,
   NeedsComponent,
   FamilyComponent,
+  PositionComponent,
 } from '@/lib/entities/base/Component';
 
 /**
@@ -136,6 +137,18 @@ export class ReproductionSystem implements System {
     // Family component links child to parent
     const family = new FamilyComponent(parentId);
 
+    // Position component - child spawns at parent's location
+    const position = new PositionComponent();
+    const parent = this.engine.entityManager.get(parentId);
+    if (parent) {
+      const parentPosition = parent.getComponent<PositionComponent>('POSITION');
+      if (parentPosition) {
+        // Spawn child directly on parent's position
+        position.x = parentPosition.x;
+        position.y = parentPosition.y;
+      }
+    }
+
     // Add all components
     child.addComponent(lifespan);
     child.addComponent(wallet);
@@ -143,6 +156,7 @@ export class ReproductionSystem implements System {
     child.addComponent(labor);
     child.addComponent(needs);
     child.addComponent(family);
+    child.addComponent(position);
 
     // Index components for queries
     for (const type of child.getComponentTypes()) {
@@ -162,7 +176,7 @@ export class ReproductionSystem implements System {
     child.addTag(primarySkill.toLowerCase());
 
     // Update parent's family component to include new child
-    const parent = this.engine.entityManager.get(parentId);
+    // (parent was already fetched above for position)
     if (parent) {
       let parentFamily = parent.getComponent<FamilyComponent>('FAMILY');
       if (!parentFamily) {
