@@ -441,19 +441,22 @@ export class ShelterSystem implements System {
   }
 
   /**
-   * Finds the optimal location for a new shelter based on population clustering.
+   * Finds the optimal location for a new shelter based on work location clustering.
    * Prioritizes areas near farms/mines where participants naturally gather.
    * Avoids placing shelters too close to existing operational shelters.
+   *
+   * Performance: O(farms + mines + shelters) - avoids O(n²) participant loops.
+   * Returns null if no farms/mines exist yet (caller uses builder position fallback).
    *
    * @returns Optimal position for shelter, or null if no suitable location found
    */
   private findOptimalShelterLocation(): { x: number; y: number } | null {
-    const participants = this.engine.entityManager.getByType('PARTICIPANT');
     const farms = this.engine.entityManager.getByType('FARM_PLOT');
     const mines = this.engine.entityManager.getByType('MINE');
     const shelters = this.engine.entityManager.getByType('SHELTER');
 
-    // Collect all work location centers as potential shelter sites
+    // Only use actual work locations (farms and mines) as potential shelter sites
+    // Avoids O(n²) complexity from using all participants as work centers
     const workCenters: Array<{ x: number; y: number; weight: number }> = [];
 
     // Add farm positions (high weight - people spend most time here)
@@ -472,16 +475,8 @@ export class ShelterSystem implements System {
       }
     }
 
-    // If no work centers exist, fall back to participant positions
-    if (workCenters.length === 0) {
-      for (const participant of participants) {
-        const pos = participant.getComponent<PositionComponent>('POSITION');
-        if (pos) {
-          workCenters.push({ x: pos.x, y: pos.y, weight: 1 });
-        }
-      }
-    }
-
+    // If no work centers exist, return null - caller will use builder position fallback
+    // This prevents O(n²) from using all participants as work centers
     if (workCenters.length === 0) return null;
 
     // Get existing operational shelter positions to avoid overlap
@@ -494,9 +489,8 @@ export class ShelterSystem implements System {
     }
 
     // Score each work center based on:
-    // 1. Weight (farms > mines > participants)
-    // 2. Distance from existing shelters (avoid overlap)
-    // 3. Nearby participant count
+    // 1. Weight (farms > mines)
+    // 2. Distance from existing shelters (prefer unserved areas)
     let bestCenter: { x: number; y: number } | null = null;
     let bestScore = -Infinity;
 
@@ -525,19 +519,8 @@ export class ShelterSystem implements System {
         score += 5;
       }
 
-      // Bonus for nearby participants (count within 300px)
-      let nearbyParticipants = 0;
-      for (const participant of participants) {
-        const pos = participant.getComponent<PositionComponent>('POSITION');
-        if (pos) {
-          const dx = center.x - pos.x;
-          const dy = center.y - pos.y;
-          if (Math.sqrt(dx * dx + dy * dy) < 300) {
-            nearbyParticipants++;
-          }
-        }
-      }
-      score += nearbyParticipants * 2;
+      // NOTE: Removed nearby participant counting loop - was O(n²) and caused browser hang
+      // Farms and mines naturally attract participants, so proximity scoring is implicit
 
       if (score > bestScore) {
         bestScore = score;
