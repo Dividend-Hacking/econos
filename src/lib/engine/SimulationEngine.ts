@@ -35,10 +35,6 @@ import {
   LifespanComponent,
   LaborComponent,
   NeedsComponent,
-  LevelComponent,
-  OwnershipComponent,
-  OperationalComponent,
-  AssetTypeComponent,
   FamilyComponent,
   FarmPlotComponent,
   AnimalComponent,
@@ -51,7 +47,8 @@ import {
   PopulationSystem,
   ReproductionSystem,
   LaborSystem,
-  AssetSystem,
+  AssetCraftingSystem,
+  DroppedItemSystem,
   MiningSystem,
   FarmingSystem,
   ProductionSystem,
@@ -191,7 +188,8 @@ export class SimulationEngine {
     this.registerSystem(new PopulationSystem());     // 100: Aging, deaths, orphaning
     this.registerSystem(new ReproductionSystem());   // 150: Adults create children
     this.registerSystem(new LaborSystem());          // 200: Assign workers
-    this.registerSystem(new AssetSystem());          // 250: Asset management
+    this.registerSystem(new DroppedItemSystem());    // 210: Pick up dropped items
+    this.registerSystem(new AssetCraftingSystem());  // 220: Craft assets in shelters
     this.registerSystem(new MiningSystem());         // 275: Mine construction and extraction
     this.registerSystem(new FarmingSystem());        // 280: Farm plot management
     this.registerSystem(new ProductionSystem());     // 300: Resource production
@@ -567,54 +565,53 @@ export class SimulationEngine {
   }
 
   /**
-   * Creates initial assets based on config.
-   * Assets now have proper Level, Ownership, and Operational components.
+   * Creates initial assets as inventory items for participants.
+   * Assets are now inventory items (MiningAsset, FarmingAsset, WeaponAsset)
+   * that provide production bonuses:
+   * - MiningAsset: +1 mineral per tick (base 10, max 50)
+   * - FarmingAsset: +10 food per harvest (base 100, max 500)
+   * - WeaponAsset: No current effect (reserved for combat)
    */
   private createInitialAssets(): void {
-    // Get participant IDs for random ownership assignment
     const participants = this.entityManager.getByType('PARTICIPANT');
     if (participants.length === 0) return;
 
-    // Create some starting assets for the economy
-    const assetConfigs = [
-      ...this.config.assets.mining.map((a) => ({ ...a, assetType: 'MINING' as const })),
-      ...this.config.assets.farming.map((a) => ({ ...a, assetType: 'FARMING' as const })),
-      ...this.config.assets.industrial.map((a) => ({ ...a, assetType: 'INDUSTRIAL' as const })),
-    ];
+    // Give some participants starting assets
+    // 1 asset per 10 participants, distributed randomly
+    const miningAssetCount = Math.max(1, Math.floor(participants.length / 10));
+    const farmingAssetCount = Math.max(1, Math.floor(participants.length / 10));
+    const weaponAssetCount = Math.max(1, Math.floor(participants.length / 20));
 
-    // Create a few of each type
-    for (const assetConfig of assetConfigs) {
-      // Create 1 asset per 50 participants, minimum 1
-      const count = Math.max(1, Math.floor(this.config.population.initialCount / 50));
+    // Distribute mining assets
+    for (let i = 0; i < miningAssetCount; i++) {
+      const recipient = this.random.pick(participants);
+      if (recipient) {
+        const inventory = recipient.getComponent<InventoryComponent>('INVENTORY');
+        if (inventory) {
+          inventory.add('MiningAsset', 1);
+        }
+      }
+    }
 
-      for (let i = 0; i < count; i++) {
-        const asset = this.entityManager.create('ASSET', 0);
-        asset.name = `${assetConfig.name} ${i + 1}`;
-        asset.addTag(assetConfig.assetType.toLowerCase());
+    // Distribute farming assets
+    for (let i = 0; i < farmingAssetCount; i++) {
+      const recipient = this.random.pick(participants);
+      if (recipient) {
+        const inventory = recipient.getComponent<InventoryComponent>('INVENTORY');
+        if (inventory) {
+          inventory.add('FarmingAsset', 1);
+        }
+      }
+    }
 
-        // Random owner from participants
-        const owner = this.random.pick(participants);
-        const ownerId = owner?.id || participants[0].id;
-
-        // Add all proper asset components
-        asset.addComponent(
-          new AssetTypeComponent(assetConfig.assetType, assetConfig.name, assetConfig.outputType)
-        );
-        asset.addComponent(new LevelComponent(assetConfig.level, assetConfig.maxLevel));
-        asset.addComponent(new OwnershipComponent(ownerId, assetConfig.basePrice, 0));
-        asset.addComponent(
-          new OperationalComponent(assetConfig.operators, assetConfig.baseProductionRate)
-        );
-        asset.addComponent(
-          new LifespanComponent(0, Infinity, assetConfig.maxHealth, assetConfig.decayRate)
-        );
-
-        // Index all components
-        this.entityManager.indexComponent(asset.id, 'ASSET_TYPE');
-        this.entityManager.indexComponent(asset.id, 'LEVEL');
-        this.entityManager.indexComponent(asset.id, 'OWNERSHIP');
-        this.entityManager.indexComponent(asset.id, 'OPERATIONAL');
-        this.entityManager.indexComponent(asset.id, 'LIFESPAN');
+    // Distribute weapon assets
+    for (let i = 0; i < weaponAssetCount; i++) {
+      const recipient = this.random.pick(participants);
+      if (recipient) {
+        const inventory = recipient.getComponent<InventoryComponent>('INVENTORY');
+        if (inventory) {
+          inventory.add('WeaponAsset', 1);
+        }
       }
     }
   }

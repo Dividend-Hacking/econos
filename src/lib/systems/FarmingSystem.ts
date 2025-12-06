@@ -13,6 +13,11 @@
  * 3. GROWING → HARVEST (worker continues tending)
  * 4. HARVEST → food collected, back to EMPTY
  *
+ * Asset bonuses:
+ * - Each FarmingAsset in farmer's inventory adds +10 food to harvest yield
+ * - Base harvest: 100 food
+ * - Maximum harvest: 500 food (40 FarmingAssets needed)
+ *
  * This system runs before ProductionSystem to ensure farm plots
  * are processed before other production activities.
  */
@@ -38,6 +43,12 @@ interface FarmingConfig {
   gridSize: number;
   /** Maximum farms one participant can work */
   maxFarmsPerWorker: number;
+  /** Base food yield per harvest (without assets) */
+  baseHarvestYield: number;
+  /** Bonus food per FarmingAsset owned */
+  assetBonusPerAsset: number;
+  /** Maximum food yield per harvest (with assets) */
+  maxHarvestYield: number;
 }
 
 /**
@@ -52,9 +63,12 @@ export class FarmingSystem implements System {
 
   /** Configuration for farming mechanics */
   private config: FarmingConfig = {
-    lowFoodThreshold: 30,    // Create farms when avg food < 30
+    lowFoodThreshold: 30,      // Create farms when avg food < 30
     gridSize: 3000,
-    maxFarmsPerWorker: 1,    // Each worker can only work one farm
+    maxFarmsPerWorker: 1,      // Each worker can only work one farm
+    baseHarvestYield: 100,     // Base food per harvest without assets
+    assetBonusPerAsset: 10,    // +10 food per FarmingAsset
+    maxHarvestYield: 500,      // Maximum with 40 FarmingAssets
   };
 
   /** Track workers assigned to farms this tick (for positioning) */
@@ -405,6 +419,7 @@ export class FarmingSystem implements System {
   /**
    * Processes harvests for plots in HARVEST state with active workers.
    * Adds food to the farmer's inventory and resets the plot.
+   * Harvest yield is boosted by FarmingAssets in the farmer's inventory.
    */
   private processHarvests(tick: Tick): void {
     const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
@@ -419,8 +434,15 @@ export class FarmingSystem implements System {
         if (farmer) {
           const inventory = farmer.getComponent<InventoryComponent>('INVENTORY');
           if (inventory) {
+            // Calculate harvest yield: base + (assets * bonus), capped at max
+            const farmingAssets = inventory.getQuantity('FarmingAsset');
+            const harvestYield = Math.min(
+              this.config.maxHarvestYield,
+              this.config.baseHarvestYield + farmingAssets * this.config.assetBonusPerAsset
+            );
+
             // Add food to farmer's inventory
-            inventory.add('food', farmPlot.harvestYield);
+            inventory.add('food', harvestYield);
 
             // Emit harvest event
             this.engine.eventBus.emit('FARM_HARVESTED', tick, {
@@ -429,7 +451,8 @@ export class FarmingSystem implements System {
               data: {
                 plotId: plot.id,
                 farmerId: farmPlot.farmerId,
-                foodYield: farmPlot.harvestYield,
+                foodYield: harvestYield,
+                farmingAssets,
               },
             });
           }

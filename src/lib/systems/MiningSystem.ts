@@ -6,9 +6,14 @@
  * 2. Multiple workers can contribute to construction (1 work unit each per tick)
  * 3. Mine completes at 5 work units (visual: 5 concentric squares)
  * 4. Operational mines allow up to 20 workers
- * 5. Each worker extracts 10 minerals per tick (rarity-weighted distribution)
+ * 5. Each worker extracts minerals per tick (base 10, +1 per MiningAsset, max 50)
  * 6. Working in mines costs 1.5x food (15 instead of 10)
  * 7. Mine collapses when 10,000 resources depleted
+ *
+ * Asset bonuses:
+ * - Each MiningAsset in worker's inventory adds +1 minerals per tick
+ * - Base extraction: 10 minerals per tick
+ * - Maximum extraction: 50 minerals per tick (40 MiningAssets needed)
  *
  * Mineral distribution (per tick per worker):
  * - Copper: ~50% chance (most common)
@@ -50,8 +55,12 @@ interface MiningConfig {
   maxWorkersPerMine: number;
   /** Resources per mine */
   resourcesPerMine: number;
-  /** Minerals extracted per worker per tick */
-  extractionRate: number;
+  /** Base minerals extracted per worker per tick (without assets) */
+  baseExtractionRate: number;
+  /** Bonus minerals per MiningAsset owned */
+  assetBonusPerAsset: number;
+  /** Maximum minerals per worker per tick (with assets) */
+  maxExtractionRate: number;
   /** Food multiplier for mine workers (1.5x = 15 food per tick) */
   foodMultiplier: number;
   /** Grid size for positioning */
@@ -72,7 +81,9 @@ export class MiningSystem implements System {
     constructionWorkUnits: 5,
     maxWorkersPerMine: 20,
     resourcesPerMine: 10000,
-    extractionRate: 10,
+    baseExtractionRate: 10,    // Base minerals per tick without assets
+    assetBonusPerAsset: 1,     // +1 mineral per MiningAsset
+    maxExtractionRate: 50,     // Maximum with 40 MiningAssets
     foodMultiplier: 1.5,
     gridSize: 3000,
   };
@@ -286,6 +297,7 @@ export class MiningSystem implements System {
 
   /**
    * Processes resource extraction for all operational mines.
+   * Each worker's extraction rate depends on their MiningAsset count.
    */
   private processExtraction(tick: Tick): void {
     const mines = this.engine.entityManager.getByType('MINE');
@@ -297,63 +309,76 @@ export class MiningSystem implements System {
       const workerCount = mineComp.getWorkerCount();
       if (workerCount === 0) continue;
 
-      // Each worker extracts 10 minerals per tick
-      const totalExtraction = this.config.extractionRate * workerCount;
-      const actualExtracted = mineComp.extractResources(totalExtraction);
+      // Calculate extraction per worker based on their MiningAssets
+      // Each worker gets individual extraction rate
+      for (const workerId of mineComp.workerIds) {
+        const worker = this.engine.entityManager.get(workerId);
+        if (!worker) continue;
 
-      if (actualExtracted > 0) {
-        // Distribute minerals among workers using weighted random selection
-        this.distributeMinerals(mineComp.workerIds, actualExtracted, tick, mine.id);
+        const inventory = worker.getComponent<InventoryComponent>('INVENTORY');
+        if (!inventory) continue;
+
+        // Calculate extraction rate: base + (assets * bonus), capped at max
+        const miningAssets = inventory.getQuantity('MiningAsset');
+        const extractionRate = Math.min(
+          this.config.maxExtractionRate,
+          this.config.baseExtractionRate + miningAssets * this.config.assetBonusPerAsset
+        );
+
+        // Extract resources from mine
+        const actualExtracted = mineComp.extractResources(extractionRate);
+
+        if (actualExtracted > 0) {
+          // Distribute minerals to this worker
+          this.distributeMineralsToWorker(workerId, inventory, actualExtracted, tick, mine.id);
+        }
       }
     }
   }
 
   /**
-   * Distributes extracted minerals among workers using rarity weights.
-   * Each worker gets 10 minerals, with type determined by weighted random.
+   * Distributes extracted minerals to a single worker using rarity weights.
+   * Mineral type is determined by weighted random selection.
+   *
+   * @param workerId - ID of the worker receiving minerals
+   * @param inventory - Worker's inventory component
+   * @param amount - Amount of minerals to distribute
+   * @param tick - Current tick
+   * @param mineId - ID of the mine
    */
-  private distributeMinerals(
-    workerIds: string[],
-    totalAmount: number,
+  private distributeMineralsToWorker(
+    workerId: string,
+    inventory: InventoryComponent,
+    amount: number,
     tick: Tick,
     mineId: string
   ): void {
-    const amountPerWorker = totalAmount / workerIds.length;
+    // Select mineral type based on rarity weights
+    const mineral = this.selectMineralByWeight();
 
-    for (const workerId of workerIds) {
-      const worker = this.engine.entityManager.get(workerId);
-      if (!worker) continue;
+    inventory.add(mineral, amount);
 
-      const inventory = worker.getComponent<InventoryComponent>('INVENTORY');
-      if (!inventory) continue;
+    this.engine.eventBus.emit('MINE_EXTRACTION', tick, {
+      sourceEntityId: workerId,
+      targetEntityId: mineId,
+      data: {
+        mineral,
+        quantity: amount,
+        workerId,
+        mineId,
+      },
+    });
 
-      // Select mineral type based on rarity weights
-      const mineral = this.selectMineralByWeight();
-
-      inventory.add(mineral, amountPerWorker);
-
-      this.engine.eventBus.emit('MINE_EXTRACTION', tick, {
+    // Special event for gold discovery (for gold standard money creation)
+    if (mineral === 'Gold') {
+      this.engine.eventBus.emit('GOLD_DISCOVERED', tick, {
         sourceEntityId: workerId,
-        targetEntityId: mineId,
         data: {
-          mineral,
-          quantity: amountPerWorker,
-          workerId,
-          mineId,
+          resource: 'Gold',
+          quantity: amount,
+          message: 'Struck gold in the mine!',
         },
       });
-
-      // Special event for gold discovery (for gold standard money creation)
-      if (mineral === 'Gold') {
-        this.engine.eventBus.emit('GOLD_DISCOVERED', tick, {
-          sourceEntityId: workerId,
-          data: {
-            resource: 'Gold',
-            quantity: amountPerWorker,
-            message: 'Struck gold in the mine!',
-          },
-        });
-      }
     }
   }
 

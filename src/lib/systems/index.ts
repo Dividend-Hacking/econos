@@ -9,7 +9,8 @@
  * - PopulationSystem: Aging and death of participants
  * - ReproductionSystem: Birth of new children from adult participants
  * - LaborSystem: Work assignment and wage payment
- * - AssetSystem: Asset building, ownership, and operation
+ * - AssetCraftingSystem: Craft assets inside shelters
+ * - DroppedItemSystem: Handle pickup of dropped items
  * - MiningSystem: Mine construction, extraction, and collapse
  * - FarmingSystem: Farm plot management and harvesting
  * - ProductionSystem: Resource extraction and creation
@@ -30,7 +31,8 @@ export { ShelterSystem } from './ShelterSystem';
 export { PopulationSystem } from './PopulationSystem';
 export { ReproductionSystem } from './ReproductionSystem';
 export { LaborSystem } from './LaborSystem';
-export { AssetSystem } from './AssetSystem';
+export { AssetCraftingSystem } from './AssetCraftingSystem';
+export { DroppedItemSystem } from './DroppedItemSystem';
 export { MiningSystem } from './MiningSystem';
 export { FarmingSystem } from './FarmingSystem';
 export { ProductionSystem } from './ProductionSystem';
@@ -53,7 +55,8 @@ export { DecaySystem } from './DecaySystem';
  * 3. POPULATION: Age participants, process deaths
  * 4. REPRODUCTION: Adults create children
  * 5. LABOR: Assign workers
- * 6. ASSETS: Manage assets and operators
+ * 6. DROPPED_ITEM: Pick up dropped items
+ * 7. ASSET_CRAFTING: Craft assets inside shelters
  * 7. MINING: Mine construction, extraction, collapse
  * 8. FARMING: Advance farm plots, harvest crops
  * 9. PRODUCTION: Produce resources (only productive participants)
@@ -67,14 +70,15 @@ export { DecaySystem } from './DecaySystem';
  * 17. DECAY: Asset depreciation
  */
 export const SYSTEM_PRIORITIES = {
-  ENEMY: 85,         // First: enemy spawning, movement, and attacks
-  SHELTER: 90,       // Second: shelter assignment and construction
-  POPULATION: 100,   // Third: age participants, process deaths
-  REPRODUCTION: 150, // Fourth: adults create children
-  LABOR: 200,        // Fifth: assign workers
-  ASSETS: 250,       // Sixth: manage assets and operators
-  MINING: 275,       // Seventh: mine construction and extraction
-  FARMING: 280,      // Eighth: farm plot management
+  ENEMY: 85,           // First: enemy spawning, movement, and attacks
+  SHELTER: 90,         // Second: shelter assignment and construction
+  POPULATION: 100,     // Third: age participants, process deaths
+  REPRODUCTION: 150,   // Fourth: adults create children
+  LABOR: 200,          // Fifth: assign workers
+  DROPPED_ITEM: 210,   // Sixth: pick up dropped items (early, before work)
+  ASSET_CRAFTING: 220, // Seventh: craft assets inside shelters
+  MINING: 275,         // Eighth: mine construction and extraction
+  FARMING: 280,        // Ninth: farm plot management
   PRODUCTION: 300,   // Ninth: produce resources
   HUNTING: 350,      // Tenth: animal spawning and hunting
   MARKET: 400,       // Eleventh: trade resources

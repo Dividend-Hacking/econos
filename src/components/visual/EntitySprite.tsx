@@ -37,6 +37,7 @@ const ENTITY_COLORS: Record<string, string> = {
   MINE_OPERATIONAL: '#f59e0b', // Amber for operational mines
   ENEMY: '#991b1b',            // Dark maroon for enemies
   SHELTER: '#3b82f6',          // Blue for shelters
+  DROPPED_ITEM: '#fbbf24',     // Yellow for dropped items (attention-grabbing)
   MINERAL_RESOURCE: '#6b7280', // Gray
   GROWN_RESOURCE: '#22c55e',   // Green
   REFINED_RESOURCE: '#94a3b8', // Silver
@@ -506,6 +507,29 @@ function TradeIndicator({ tradeType, size }: { tradeType: TradeType; size: numbe
 }
 
 /**
+ * Dropped item sprite - Glowing package/crate for dropped assets.
+ * Shows as a small pulsing package that participants can pick up.
+ */
+function DroppedItemSprite({ color, size }: { color: string; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      {/* Glow effect */}
+      <circle cx="8" cy="8" r="6" fill={color} opacity="0.3" />
+      {/* Package base */}
+      <rect x="3" y="5" width="10" height="8" fill={color} />
+      {/* Package top */}
+      <polygon points="3,5 8,2 13,5" fill={color} opacity="0.8" />
+      {/* Cross tape */}
+      <rect x="7" y="2" width="2" height="11" fill="#000" opacity="0.3" />
+      <rect x="3" y="8" width="10" height="2" fill="#000" opacity="0.3" />
+      {/* Sparkle effects */}
+      <circle cx="4" cy="3" r="1" fill="#fff" opacity="0.8" />
+      <circle cx="12" cy="4" r="0.8" fill="#fff" opacity="0.6" />
+    </svg>
+  );
+}
+
+/**
  * Mine sprite - Concentric squares showing construction progress.
  * 5 layers from light gray (outer) to black (inner center).
  * Each layer represents 1 work-unit of progress (5 total to complete).
@@ -673,6 +697,8 @@ export const EntitySprite = memo(function EntitySprite({
         return <FarmPlotSprite color={color} size={size} state={farmState} />;
       case 'MINE':
         return <MineSprite color={color} size={size} state={mineState} progress={mineProgress} />;
+      case 'DROPPED_ITEM':
+        return <DroppedItemSprite color={color} size={size} />;
       case 'MINERAL_RESOURCE':
         return <MineralSprite color={color} size={size} />;
       case 'GROWN_RESOURCE':

@@ -72,6 +72,7 @@ export class MarketSystem implements System {
 
   /**
    * Initializes prices from config.
+   * Also sets base prices for asset items.
    */
   private initializePrices(): void {
     const config = this.engine.config.resources;
@@ -88,6 +89,12 @@ export class MarketSystem implements System {
     for (const manufactured of config.manufactured) {
       this.prices.set(manufactured.name, manufactured.basePrice);
     }
+
+    // Set base prices for asset items (tradeable inventory items)
+    // Assets are valuable because they provide production bonuses
+    this.prices.set('MiningAsset', 50);   // +1 mineral/tick, valuable for miners
+    this.prices.set('FarmingAsset', 50);  // +10 food/harvest, valuable for farmers
+    this.prices.set('WeaponAsset', 30);   // No current effect, lower value
   }
 
   update(tick: Tick): void {

@@ -19,6 +19,7 @@
 
 import type { Tick } from '@/types';
 import type { System, SimulationEngine } from '@/lib/engine/SimulationEngine';
+import { Entity } from '@/lib/entities/base/Entity';
 import { SYSTEM_PRIORITIES } from './index';
 import {
   WalletComponent,
@@ -27,6 +28,8 @@ import {
   LaborComponent,
   NeedsComponent,
   FamilyComponent,
+  PositionComponent,
+  DroppedItemComponent,
 } from '@/lib/entities/base/Component';
 
 /**
@@ -137,6 +140,7 @@ export class PopulationSystem implements System {
    * Processes deaths for participants who have reached end of life.
    * In the 10-tick lifespan model, death occurs at age 10 or when health <= 0.
    * Handles orphaning of children when adults die.
+   * Drops assets at death location for other participants to pick up.
    */
   private processDeaths(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -149,11 +153,17 @@ export class PopulationSystem implements System {
         const wallet = participant.getComponent<WalletComponent>('WALLET');
         const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
         const family = participant.getComponent<FamilyComponent>('FAMILY');
+        const position = participant.getComponent<PositionComponent>('POSITION');
         const wealth = wallet?.balance || 0;
 
         // Handle orphaning of children
         if (family && family.childrenIds.length > 0) {
           this.orphanChildren(participant.id, family, inventory, tick);
+        }
+
+        // Drop assets at death location
+        if (inventory && position) {
+          this.dropAssets(participant.id, inventory, position, tick);
         }
 
         // Queue for removal
@@ -167,6 +177,55 @@ export class PopulationSystem implements System {
             lifeStage: lifespan.getLifeStage(),
             wealth,
             causeOfDeath: lifespan.health <= 0 ? 'starvation' : 'age',
+          },
+        });
+      }
+    }
+  }
+
+  /**
+   * Asset types that can be dropped on death.
+   * These are inventory items that provide production bonuses.
+   */
+  private static readonly DROPPABLE_ASSETS = ['MiningAsset', 'FarmingAsset', 'WeaponAsset'];
+
+  /**
+   * Drops assets at the death location for other participants to pick up.
+   * Creates DROPPED_ITEM entities for each asset type the participant had.
+   *
+   * @param participantId - The ID of the dying participant
+   * @param inventory - The participant's inventory
+   * @param position - The participant's position
+   * @param tick - The current tick
+   */
+  private dropAssets(
+    participantId: string,
+    inventory: InventoryComponent,
+    position: PositionComponent,
+    tick: Tick
+  ): void {
+    for (const assetType of PopulationSystem.DROPPABLE_ASSETS) {
+      const quantity = inventory.getQuantity(assetType);
+      if (quantity > 0) {
+        // Create dropped item entity at death position
+        const droppedItem = new Entity('DROPPED_ITEM', `dropped_${assetType}_${Date.now()}`);
+
+        droppedItem.addComponent(
+          new DroppedItemComponent(position.x, position.y, assetType, quantity, tick)
+        );
+
+        // Register with entity manager
+        this.engine.entityManager.add(droppedItem);
+        this.engine.entityManager.indexComponent(droppedItem.id, 'DROPPED_ITEM');
+
+        // Emit drop event
+        this.engine.eventBus.emit('ITEM_DROPPED', tick, {
+          sourceEntityId: participantId,
+          targetEntityId: droppedItem.id,
+          data: {
+            itemType: assetType,
+            quantity,
+            position: { x: position.x, y: position.y },
           },
         });
       }

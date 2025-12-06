@@ -1571,3 +1571,81 @@ export class ShelterComponent extends Component {
     return copy;
   }
 }
+
+// =============================================================================
+// DROPPED ITEM COMPONENT
+// =============================================================================
+
+/**
+ * DroppedItemComponent - Items dropped on death for others to pick up.
+ *
+ * When a participant dies with assets in their inventory, those assets are
+ * dropped at their death location. Other participants can pick them up by
+ * being within 50px of the dropped item.
+ *
+ * Asset types:
+ * - MiningAsset: +1 mineral per tick per asset (base 10, max 50)
+ * - FarmingAsset: +10 food yield per asset (base 100, max 500)
+ * - WeaponAsset: No current effect
+ */
+export class DroppedItemComponent extends Component {
+  readonly type = 'DROPPED_ITEM' as const;
+
+  /** Position on the visual grid where item was dropped */
+  position: { x: number; y: number };
+
+  /** Type of asset dropped (MiningAsset, FarmingAsset, WeaponAsset) */
+  itemType: string;
+
+  /** Quantity of items dropped */
+  quantity: number;
+
+  /** Tick when the item was dropped */
+  droppedAt: number;
+
+  /**
+   * Creates a new DroppedItemComponent.
+   *
+   * @param x - X position on grid
+   * @param y - Y position on grid
+   * @param itemType - Type of asset (MiningAsset, FarmingAsset, WeaponAsset)
+   * @param quantity - Number of items
+   * @param droppedAt - Tick when dropped
+   */
+  constructor(x: number, y: number, itemType: string, quantity: number, droppedAt: number) {
+    super();
+    this.position = { x, y };
+    this.itemType = itemType;
+    this.quantity = quantity;
+    this.droppedAt = droppedAt;
+  }
+
+  /**
+   * Calculates distance to a target position.
+   */
+  distanceTo(x: number, y: number): number {
+    const dx = x - this.position.x;
+    const dy = y - this.position.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      position: { ...this.position },
+      itemType: this.itemType,
+      quantity: this.quantity,
+      droppedAt: this.droppedAt,
+    };
+  }
+
+  clone(): DroppedItemComponent {
+    return new DroppedItemComponent(
+      this.position.x,
+      this.position.y,
+      this.itemType,
+      this.quantity,
+      this.droppedAt
+    );
+  }
+}

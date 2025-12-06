@@ -32,6 +32,7 @@ import type {
   MineComponentData,
   PositionComponentData,
   EnemyComponentData,
+  DroppedItemComponentData,
 } from '@/types';
 import { EntitySprite } from './EntitySprite';
 import { EntityTooltip } from './EntityTooltip';
@@ -188,6 +189,14 @@ function getEntityPositionFromEntity(entity: SerializedEntity, gridSize: number)
     const enemyComp = entity.components['ENEMY'] as EnemyComponentData | undefined;
     if (enemyComp?.position) {
       return enemyComp.position;
+    }
+  }
+
+  // Dropped items have position in their component
+  if (entity.type === 'DROPPED_ITEM') {
+    const droppedComp = entity.components['DROPPED_ITEM'] as DroppedItemComponentData | undefined;
+    if (droppedComp?.position) {
+      return droppedComp.position;
     }
   }
 
