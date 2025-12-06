@@ -22,6 +22,8 @@ import {
   LifespanComponent,
   InventoryComponent,
   EnemyComponent,
+  FarmPlotComponent,
+  MineComponent,
 } from '@/lib/entities/base/Component';
 
 /**
@@ -65,7 +67,7 @@ export class ShelterSystem implements System {
     safeRange: 300,           // Leave shelter when no enemy within 300px
     gridSize: 3000,           // Map size for positioning
     constructionTicks: 3,     // 3 ticks of work to complete a shelter
-    protectionRadius: 200,    // Protection radius for operational shelters
+    protectionRadius: 150,    // Smaller protection radius - requires strategic placement
   };
 
   /** Track participants currently in shelters (legacy - kept for compatibility) */
@@ -439,6 +441,106 @@ export class ShelterSystem implements System {
   }
 
   /**
+   * Finds the optimal location for a new shelter based on population clustering.
+   * Prioritizes areas near farms/mines where participants naturally gather.
+   * Avoids placing shelters too close to existing operational shelters.
+   *
+   * @returns Optimal position for shelter, or null if no suitable location found
+   */
+  private findOptimalShelterLocation(): { x: number; y: number } | null {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+    const farms = this.engine.entityManager.getByType('FARM_PLOT');
+    const mines = this.engine.entityManager.getByType('MINE');
+    const shelters = this.engine.entityManager.getByType('SHELTER');
+
+    // Collect all work location centers as potential shelter sites
+    const workCenters: Array<{ x: number; y: number; weight: number }> = [];
+
+    // Add farm positions (high weight - people spend most time here)
+    for (const farm of farms) {
+      const farmComp = farm.getComponent<FarmPlotComponent>('FARM_PLOT');
+      if (farmComp) {
+        workCenters.push({ ...farmComp.position, weight: 3 });
+      }
+    }
+
+    // Add mine positions (medium weight - miners cluster here)
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (mineComp && mineComp.state !== 'DEPLETED') {
+        workCenters.push({ ...mineComp.position, weight: 2 });
+      }
+    }
+
+    // If no work centers exist, fall back to participant positions
+    if (workCenters.length === 0) {
+      for (const participant of participants) {
+        const pos = participant.getComponent<PositionComponent>('POSITION');
+        if (pos) {
+          workCenters.push({ x: pos.x, y: pos.y, weight: 1 });
+        }
+      }
+    }
+
+    if (workCenters.length === 0) return null;
+
+    // Get existing operational shelter positions to avoid overlap
+    const existingShelterPositions: Array<{ x: number; y: number }> = [];
+    for (const shelter of shelters) {
+      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
+      if (shelterComp && shelterComp.isOperational()) {
+        existingShelterPositions.push(shelterComp.position);
+      }
+    }
+
+    // Score each work center based on:
+    // 1. Weight (farms > mines > participants)
+    // 2. Distance from existing shelters (avoid overlap)
+    // 3. Nearby participant count
+    let bestCenter: { x: number; y: number } | null = null;
+    let bestScore = -Infinity;
+
+    for (const center of workCenters) {
+      let score = center.weight * 10;
+
+      // Check distance from existing shelters
+      let minShelterDistance = Infinity;
+      for (const shelterPos of existingShelterPositions) {
+        const dx = center.x - shelterPos.x;
+        const dy = center.y - shelterPos.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        minShelterDistance = Math.min(minShelterDistance, dist);
+      }
+
+      // Skip if too close to existing shelter (within 250px - avoids protection overlap)
+      if (minShelterDistance < 250) {
+        continue;
+      }
+
+      // Bonus for nearby participants (count within 300px)
+      let nearbyParticipants = 0;
+      for (const participant of participants) {
+        const pos = participant.getComponent<PositionComponent>('POSITION');
+        if (pos) {
+          const dx = center.x - pos.x;
+          const dy = center.y - pos.y;
+          if (Math.sqrt(dx * dx + dy * dy) < 300) {
+            nearbyParticipants++;
+          }
+        }
+      }
+      score += nearbyParticipants * 2;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestCenter = { x: center.x, y: center.y };
+      }
+    }
+
+    return bestCenter;
+  }
+
+  /**
    * Pools resources from multiple participants to enable shelter construction.
    * Participants willingly donate Stone and Iron to a collector who will build.
    * This is a survival mechanism - shelters protect everyone, so sharing makes sense.
@@ -612,14 +714,19 @@ export class ShelterSystem implements System {
         inventory.remove('Stone', this.config.stoneCost);
         inventory.remove('Iron', this.config.ironCost);
 
-        // Start shelter construction near this participant
-        const position = participant.getComponent<PositionComponent>('POSITION');
-        const builderPos = position ? { x: position.x, y: position.y } : {
-          x: this.engine.random.nextInt(200, this.config.gridSize - 200),
-          y: this.engine.random.nextInt(200, this.config.gridSize - 200),
-        };
-
-        this.startShelterConstruction(tick, builderPos, participant.id);
+        // Find optimal location near work clusters (farms, mines) instead of builder position
+        const optimalLocation = this.findOptimalShelterLocation();
+        if (optimalLocation) {
+          this.startShelterConstruction(tick, optimalLocation, participant.id);
+        } else {
+          // Fallback to builder position if no optimal location found
+          const position = participant.getComponent<PositionComponent>('POSITION');
+          const builderPos = position ? { x: position.x, y: position.y } : {
+            x: this.engine.random.nextInt(200, this.config.gridSize - 200),
+            y: this.engine.random.nextInt(200, this.config.gridSize - 200),
+          };
+          this.startShelterConstruction(tick, builderPos, participant.id);
+        }
 
         // Only start one shelter per tick to spread construction
         return;
@@ -633,19 +740,25 @@ export class ShelterSystem implements System {
       const collector = this.engine.entityManager.get(collectorId);
       if (collector) {
         const inventory = collector.getComponent<InventoryComponent>('INVENTORY');
-        const position = collector.getComponent<PositionComponent>('POSITION');
 
         if (inventory) {
           // Consume resources and start construction
           inventory.remove('Stone', this.config.stoneCost);
           inventory.remove('Iron', this.config.ironCost);
 
-          const builderPos = position ? { x: position.x, y: position.y } : {
-            x: this.engine.random.nextInt(200, this.config.gridSize - 200),
-            y: this.engine.random.nextInt(200, this.config.gridSize - 200),
-          };
-
-          this.startShelterConstruction(tick, builderPos, collectorId);
+          // Find optimal location near work clusters (farms, mines) instead of builder position
+          const optimalLocation = this.findOptimalShelterLocation();
+          if (optimalLocation) {
+            this.startShelterConstruction(tick, optimalLocation, collectorId);
+          } else {
+            // Fallback to collector position if no optimal location found
+            const position = collector.getComponent<PositionComponent>('POSITION');
+            const builderPos = position ? { x: position.x, y: position.y } : {
+              x: this.engine.random.nextInt(200, this.config.gridSize - 200),
+              y: this.engine.random.nextInt(200, this.config.gridSize - 200),
+            };
+            this.startShelterConstruction(tick, builderPos, collectorId);
+          }
         }
       }
     }
