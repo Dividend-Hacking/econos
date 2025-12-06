@@ -1,15 +1,20 @@
 /**
- * EnemySystem - Manages enemy spawning, movement, and combat.
+ * EnemySystem - Manages enemy spawning, movement, combat, and respawns.
  *
  * Enemy behavior:
  * 1. Enemies spawn at map edges based on population (1 enemy per 10 people)
  * 2. Each tick, enemies move 100px toward the nearest participant
- * 3. When within 200px, enemies can kill up to 3 participants per tick
+ * 3. When within 200px, enemies can attack up to 3 participants per tick
  * 4. Participants in shelters are protected from attacks
  *
- * This provides population control - as population grows, more enemies spawn,
- * creating natural pressure on the economy to build shelters for protection.
- * Enemies are highly deadly to emphasize the importance of shelter construction.
+ * Combat mechanics:
+ * - Unarmed participants die instantly when attacked
+ * - Armed participants (with WeaponAsset) have 50% survival chance
+ * - Surviving armed participants have 30% chance to kill the enemy
+ * - Killed enemies respawn after 5 ticks at a random map edge
+ *
+ * This creates a dynamic where weapons provide meaningful defense,
+ * while shelters remain important for guaranteed protection.
  */
 
 import type { Tick } from '@/types';
@@ -20,6 +25,7 @@ import {
   PositionComponent,
   LifespanComponent,
   ShelterComponent,
+  InventoryComponent,
 } from '@/lib/entities/base/Component';
 
 /**
@@ -40,6 +46,12 @@ interface EnemyConfig {
   gridSize: number;
   /** Maximum number of participants an enemy can kill per tick */
   killsPerTick: number;
+  /** Chance (0-1) for armed participant to survive an attack */
+  weaponSurvivalChance: number;
+  /** Chance (0-1) for armed participant to kill enemy when surviving */
+  weaponCounterChance: number;
+  /** Ticks before a killed enemy respawns */
+  respawnDelayTicks: number;
 }
 
 /**
@@ -61,6 +73,9 @@ export class EnemySystem implements System {
     spawnPadding: 50,          // Spawn within 50px of map edges
     gridSize: 3000,            // Map size for spawning
     killsPerTick: 3,           // Each enemy can kill up to 3 participants per tick
+    weaponSurvivalChance: 0.5, // 50% chance for armed participant to survive attack
+    weaponCounterChance: 0.3,  // 30% chance for armed participant to kill enemy when surviving
+    respawnDelayTicks: 5,      // Dead enemies respawn after 5 ticks
   };
 
   /**
@@ -72,19 +87,23 @@ export class EnemySystem implements System {
 
   /**
    * Updates the system for one tick.
-   * Spawns enemies, moves them toward targets, and processes attacks.
+   * Spawns enemies, moves them toward targets, processes attacks, and handles respawns.
    */
   update(tick: Tick): void {
     // 1. Spawn enemies based on population
     this.spawnEnemies(tick);
 
-    // 2. Move enemies toward nearest valid target
+    // 2. Respawn dead enemies after delay
+    this.processRespawns(tick);
+
+    // 3. Move enemies toward nearest valid target
     this.moveEnemies(tick);
 
-    // 3. Process attacks - enemies shoot participants in range
+    // 4. Process attacks - enemies shoot participants in range
+    // Armed participants may survive and counter-attack
     this.processAttacks(tick);
 
-    // 4. Remove enemies with no valid targets (optional cleanup)
+    // 5. Remove enemies with no valid targets (optional cleanup)
     this.cleanupEnemies(tick);
   }
 
@@ -183,6 +202,9 @@ export class EnemySystem implements System {
     for (const enemy of enemies) {
       const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
       if (!enemyComp) continue;
+
+      // Skip dead enemies - they're awaiting respawn
+      if (enemyComp.isDead) continue;
 
       // Find nearest valid target
       const nearestTarget = this.findNearestTarget(enemyComp.position, validTargets);
@@ -305,6 +327,9 @@ export class EnemySystem implements System {
       const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
       if (!enemyComp) continue;
 
+      // Skip dead enemies - they're awaiting respawn
+      if (enemyComp.isDead) continue;
+
       const enemyPos = enemyComp.position;
       let killCount = 0;
 
@@ -320,18 +345,77 @@ export class EnemySystem implements System {
         .filter(t => t.distance <= this.config.shootRange)
         .sort((a, b) => a.distance - b.distance);
 
-      // Kill up to killsPerTick participants within range
+      // Attempt to kill up to killsPerTick participants within range
+      // Armed participants may survive and counter-attack
       for (const target of nearbyTargets) {
         if (killCount >= this.config.killsPerTick) break;
+        if (enemyComp.isDead) break; // Enemy was killed by counter-attack
 
-        this.killParticipant(target.id, enemy.id, tick);
-        killedThisTick.add(target.id);
-        killCount++;
+        const wasKilled = this.attemptKill(target.id, enemy.id, tick);
+        if (wasKilled) {
+          killedThisTick.add(target.id);
+          killCount++;
+        }
       }
 
       // Clear target after attack phase
       enemyComp.targetId = null;
     }
+  }
+
+  /**
+   * Attempts to kill a participant - armed participants may survive and counter-attack.
+   *
+   * Combat flow:
+   * 1. If participant has WeaponAsset → 50% survival chance
+   * 2. If survived → 30% chance to kill the attacking enemy
+   * 3. If unarmed or failed survival → participant dies
+   *
+   * @returns true if participant was killed, false if they survived
+   */
+  private attemptKill(participantId: string, enemyId: string, tick: Tick): boolean {
+    const participant = this.engine.entityManager.get(participantId);
+    if (!participant) return false;
+
+    const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+    if (!lifespan) return false;
+
+    const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+    const hasWeapon = inventory?.has('WeaponAsset', 1) ?? false;
+
+    // Armed participants have a chance to survive
+    if (hasWeapon) {
+      const survivalRoll = this.engine.random.next();
+
+      if (survivalRoll < this.config.weaponSurvivalChance) {
+        // Participant survived! Now check for counter-attack
+        const counterRoll = this.engine.random.next();
+
+        if (counterRoll < this.config.weaponCounterChance) {
+          // Counter-attack successful - kill the enemy
+          this.killEnemy(enemyId, participantId, tick);
+        }
+
+        // Emit defense event (using ENEMY_ATTACK type with defense data)
+        this.engine.eventBus.emit('ENEMY_ATTACK', tick, {
+          sourceEntityId: participantId,
+          targetEntityId: enemyId,
+          data: {
+            participantId,
+            enemyId,
+            defended: true,
+            counterKill: counterRoll < this.config.weaponCounterChance,
+            message: 'Armed participant defended against enemy attack',
+          },
+        });
+
+        return false; // Participant survived
+      }
+    }
+
+    // No weapon or failed survival roll - participant dies
+    this.killParticipant(participantId, enemyId, tick);
+    return true;
   }
 
   /**
@@ -358,6 +442,67 @@ export class EnemySystem implements System {
         message: 'Participant killed by enemy attack',
       },
     });
+  }
+
+  /**
+   * Kills an enemy - marks them as dead for respawn after delay.
+   * Dead enemies will respawn after respawnDelayTicks.
+   */
+  private killEnemy(enemyId: string, killedByParticipantId: string, tick: Tick): void {
+    const enemy = this.engine.entityManager.get(enemyId);
+    if (!enemy) return;
+
+    const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
+    if (!enemyComp) return;
+
+    // Mark enemy as dead - will respawn after delay
+    enemyComp.markDead(tick);
+
+    this.engine.eventBus.emit('ENEMY_ATTACK', tick, {
+      sourceEntityId: killedByParticipantId,
+      targetEntityId: enemyId,
+      data: {
+        enemyId,
+        killedBy: killedByParticipantId,
+        respawnAtTick: tick + this.config.respawnDelayTicks,
+        message: 'Enemy killed by armed participant',
+      },
+    });
+  }
+
+  /**
+   * Respawns dead enemies after the respawn delay has elapsed.
+   * Dead enemies respawn at a random map edge after respawnDelayTicks.
+   */
+  private processRespawns(tick: Tick): void {
+    const enemies = this.engine.entityManager.getByType('ENEMY');
+
+    for (const enemy of enemies) {
+      const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
+      if (!enemyComp) continue;
+
+      // Only process dead enemies
+      if (!enemyComp.isDead || enemyComp.diedAtTick === null) continue;
+
+      // Check if respawn delay has elapsed
+      const ticksSinceDeath = tick - enemyComp.diedAtTick;
+      if (ticksSinceDeath >= this.config.respawnDelayTicks) {
+        // Respawn at a random edge position
+        const newPosition = this.getEdgeSpawnPosition();
+        enemyComp.respawn(newPosition.x, newPosition.y);
+
+        this.engine.eventBus.emit('ENEMY_SPAWN', tick, {
+          sourceEntityId: enemy.id,
+          targetEntityId: enemy.id,
+          data: {
+            enemyId: enemy.id,
+            position: newPosition,
+            isRespawn: true,
+            message: 'Enemy respawned after being killed',
+          },
+        });
+      }
+    }
   }
 
   /**

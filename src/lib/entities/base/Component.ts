@@ -1362,6 +1362,12 @@ export class EnemyComponent extends Component {
   /** ID of the participant being targeted (null if none) */
   targetId: string | null = null;
 
+  /** Whether this enemy is currently dead (awaiting respawn) */
+  isDead: boolean = false;
+
+  /** Tick when this enemy was killed (null if alive) - used for respawn timing */
+  diedAtTick: number | null = null;
+
   /**
    * Creates a new EnemyComponent.
    *
@@ -1371,6 +1377,26 @@ export class EnemyComponent extends Component {
   constructor(x: number, y: number) {
     super();
     this.position = { x, y };
+  }
+
+  /**
+   * Marks the enemy as dead at a specific tick for respawn tracking.
+   * Dead enemies will respawn after a delay.
+   */
+  markDead(tick: number): void {
+    this.isDead = true;
+    this.diedAtTick = tick;
+    this.targetId = null;
+  }
+
+  /**
+   * Revives the enemy at a new position for respawn.
+   */
+  respawn(x: number, y: number): void {
+    this.isDead = false;
+    this.diedAtTick = null;
+    this.position = { x, y };
+    this.targetId = null;
   }
 
   /**
@@ -1415,12 +1441,16 @@ export class EnemyComponent extends Component {
       type: this.type,
       position: { ...this.position },
       targetId: this.targetId,
+      isDead: this.isDead,
+      diedAtTick: this.diedAtTick,
     };
   }
 
   clone(): EnemyComponent {
     const copy = new EnemyComponent(this.position.x, this.position.y);
     copy.targetId = this.targetId;
+    copy.isDead = this.isDead;
+    copy.diedAtTick = this.diedAtTick;
     return copy;
   }
 }
