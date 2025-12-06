@@ -30,13 +30,14 @@ import {
 
 /**
  * Mineral rarity weights for weighted random selection.
- * Must sum to 1.0. Gold is rarest, used for money creation.
+ * Must sum to 1.0. Stone is most common (used for shelters), Gold is rarest.
  */
 const MINERAL_WEIGHTS: Record<string, number> = {
-  Copper: 0.50,    // Most common - used in asset making
-  Iron: 0.30,      // Third rarest - heavily used in assets
-  Tungsten: 0.15,  // Second rarest - valuable assets
-  Gold: 0.05,      // Very rare - used for money (gold standard)
+  Stone: 0.50,     // Most common - primary building material for shelters
+  Copper: 0.25,    // Common - used in asset making
+  Iron: 0.15,      // Less common - used in assets and shelters
+  Tungsten: 0.07,  // Rare - valuable assets
+  Gold: 0.03,      // Very rare - used for money (gold standard)
 };
 
 /**

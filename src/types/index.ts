@@ -42,7 +42,9 @@ export type EntityType =
   | 'ASSET'             // Buildings and equipment
   | 'ANIMAL'            // Huntable animals that spawn on the map
   | 'FARM_PLOT'         // Farmable plots with growth cycles
-  | 'MINE';             // Mineable locations that must be dug before extraction
+  | 'MINE'              // Mineable locations that must be dug before extraction
+  | 'ENEMY'             // Hostile entities that attack participants
+  | 'SHELTER';          // Protective structures that house participants
 
 /**
  * Life stages for participants in the 10-tick lifespan.
@@ -178,7 +180,17 @@ export type EventType =
   | 'MINE_DIG_PROGRESS'     // Construction progress on a mine
   | 'MINE_COMPLETED'        // Mine construction finished
   | 'MINE_EXTRACTION'       // Resources extracted from mine
-  | 'MINE_COLLAPSED';       // Mine depleted and collapsed
+  | 'MINE_COLLAPSED'        // Mine depleted and collapsed
+
+  // Enemy events
+  | 'ENEMY_SPAWN'           // New enemy spawned on the map
+  | 'ENEMY_ATTACK'          // Enemy attacked and killed a participant
+  | 'ENEMY_DESPAWN'         // Enemy removed (no targets)
+
+  // Shelter events
+  | 'SHELTER_BUILT'         // New shelter constructed
+  | 'PARTICIPANT_SHELTERED' // Participant entered shelter
+  | 'PARTICIPANT_LEFT_SHELTER'; // Participant left shelter
 
 /**
  * Structure of events emitted by the simulation.
@@ -269,7 +281,11 @@ export type ComponentType =
 
   // Mining & Position components
   | 'MINE'                // Mine state (construction progress, workers, resources)
-  | 'POSITION';           // Entity position on the visual grid
+  | 'POSITION'            // Entity position on the visual grid
+
+  // Enemy & Shelter components
+  | 'ENEMY'               // Enemy properties (position, target)
+  | 'SHELTER';            // Shelter properties (capacity, occupants)
 
 /**
  * Base component data structure.
@@ -694,6 +710,32 @@ export interface PositionComponentData extends ComponentData {
   y: number;
   /** ID of entity this participant is working at (mine, farm plot, etc.) */
   workLocationId: EntityId | null;
+}
+
+/**
+ * Enemy component - hostile entity that attacks participants.
+ * Enemies spawn based on population, move toward participants, and shoot to kill.
+ */
+export interface EnemyComponentData extends ComponentData {
+  type: 'ENEMY';
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+  /** ID of the participant being targeted (null if none) */
+  targetId: EntityId | null;
+}
+
+/**
+ * Shelter component - protective structure for participants.
+ * Participants flee to shelters when enemies are nearby.
+ */
+export interface ShelterComponentData extends ComponentData {
+  type: 'SHELTER';
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+  /** Maximum number of occupants */
+  capacity: number;
+  /** IDs of participants currently sheltered */
+  occupantIds: EntityId[];
 }
 
 // =============================================================================

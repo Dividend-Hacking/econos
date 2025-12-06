@@ -1341,3 +1341,187 @@ export class PositionComponent extends Component {
     return copy;
   }
 }
+
+// =============================================================================
+// ENEMY COMPONENT
+// =============================================================================
+
+/**
+ * EnemyComponent - Hostile entity that attacks participants.
+ *
+ * Enemies spawn based on population (1 per 20 people), move toward
+ * participants at 50px/tick, and shoot to kill within 100px range.
+ * One shot per tick, each shot kills the target.
+ */
+export class EnemyComponent extends Component {
+  readonly type = 'ENEMY' as const;
+
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+
+  /** ID of the participant being targeted (null if none) */
+  targetId: string | null = null;
+
+  /**
+   * Creates a new EnemyComponent.
+   *
+   * @param x - Initial X position
+   * @param y - Initial Y position
+   */
+  constructor(x: number, y: number) {
+    super();
+    this.position = { x, y };
+  }
+
+  /**
+   * Sets the target participant to pursue.
+   */
+  setTarget(targetId: string | null): void {
+    this.targetId = targetId;
+  }
+
+  /**
+   * Moves the enemy toward a position by a given distance.
+   * Returns the new position after movement.
+   */
+  moveToward(targetX: number, targetY: number, speed: number): void {
+    const dx = targetX - this.position.x;
+    const dy = targetY - this.position.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+
+    if (distance <= speed) {
+      // Close enough to reach target
+      this.position.x = targetX;
+      this.position.y = targetY;
+    } else {
+      // Move toward target by speed amount
+      const ratio = speed / distance;
+      this.position.x += dx * ratio;
+      this.position.y += dy * ratio;
+    }
+  }
+
+  /**
+   * Calculates distance to a target position.
+   */
+  distanceTo(x: number, y: number): number {
+    const dx = x - this.position.x;
+    const dy = y - this.position.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      position: { ...this.position },
+      targetId: this.targetId,
+    };
+  }
+
+  clone(): EnemyComponent {
+    const copy = new EnemyComponent(this.position.x, this.position.y);
+    copy.targetId = this.targetId;
+    return copy;
+  }
+}
+
+// =============================================================================
+// SHELTER COMPONENT
+// =============================================================================
+
+/**
+ * ShelterComponent - Protective structure for participants.
+ *
+ * Shelters are built using 50 Stone + 25 Iron and can house up to 20 people.
+ * Participants flee to shelters when enemies are within danger range (~200px).
+ * While sheltered, participants are immune to enemy attacks.
+ */
+export class ShelterComponent extends Component {
+  readonly type = 'SHELTER' as const;
+
+  /** Position on the visual grid */
+  position: { x: number; y: number };
+
+  /** Maximum number of occupants */
+  capacity: number;
+
+  /** IDs of participants currently sheltered */
+  occupantIds: string[] = [];
+
+  /**
+   * Creates a new ShelterComponent.
+   *
+   * @param x - X position on grid
+   * @param y - Y position on grid
+   * @param capacity - Maximum occupants (default 20)
+   */
+  constructor(x: number, y: number, capacity: number = 20) {
+    super();
+    this.position = { x, y };
+    this.capacity = capacity;
+  }
+
+  /**
+   * Checks if the shelter has space for more occupants.
+   */
+  hasSpace(): boolean {
+    return this.occupantIds.length < this.capacity;
+  }
+
+  /**
+   * Gets the current number of occupants.
+   */
+  getOccupantCount(): number {
+    return this.occupantIds.length;
+  }
+
+  /**
+   * Adds a participant to the shelter.
+   * Returns true if successful, false if shelter is full.
+   */
+  addOccupant(participantId: string): boolean {
+    if (!this.hasSpace()) return false;
+    if (this.occupantIds.includes(participantId)) return true; // Already inside
+    this.occupantIds.push(participantId);
+    return true;
+  }
+
+  /**
+   * Removes a participant from the shelter.
+   */
+  removeOccupant(participantId: string): void {
+    const index = this.occupantIds.indexOf(participantId);
+    if (index >= 0) {
+      this.occupantIds.splice(index, 1);
+    }
+  }
+
+  /**
+   * Checks if a participant is in this shelter.
+   */
+  hasOccupant(participantId: string): boolean {
+    return this.occupantIds.includes(participantId);
+  }
+
+  /**
+   * Clears all occupants from the shelter.
+   */
+  clearOccupants(): void {
+    this.occupantIds = [];
+  }
+
+  serialize(): ComponentData {
+    return {
+      type: this.type,
+      position: { ...this.position },
+      capacity: this.capacity,
+      occupantIds: [...this.occupantIds],
+    };
+  }
+
+  clone(): ShelterComponent {
+    const copy = new ShelterComponent(this.position.x, this.position.y, this.capacity);
+    copy.occupantIds = [...this.occupantIds];
+    return copy;
+  }
+}

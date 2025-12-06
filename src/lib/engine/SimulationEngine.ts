@@ -45,6 +45,8 @@ import {
   PositionComponent,
 } from '@/lib/entities/base/Component';
 import {
+  EnemySystem,
+  ShelterSystem,
   PopulationSystem,
   ReproductionSystem,
   LaborSystem,
@@ -183,6 +185,8 @@ export class SimulationEngine {
 
     // Register all systems in priority order (they'll be initialized in the loop below)
     // Priority order ensures proper causality in the 10-tick lifespan model
+    this.registerSystem(new EnemySystem());          // 85: Enemy spawning, movement, attacks
+    this.registerSystem(new ShelterSystem());        // 90: Shelter assignment and construction
     this.registerSystem(new PopulationSystem());     // 100: Aging, deaths, orphaning
     this.registerSystem(new ReproductionSystem());   // 150: Adults create children
     this.registerSystem(new LaborSystem());          // 200: Assign workers

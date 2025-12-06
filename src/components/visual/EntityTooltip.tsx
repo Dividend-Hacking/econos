@@ -33,6 +33,8 @@ const TYPE_LABELS: Record<string, string> = {
   BANKING_SYSTEM: 'Banking System',
   ASSET: 'Asset',
   MINE: 'Mine',
+  ENEMY: 'Enemy',
+  SHELTER: 'Shelter',
   MINERAL_RESOURCE: 'Mineral',
   GROWN_RESOURCE: 'Grown Resource',
   REFINED_RESOURCE: 'Refined Resource',
@@ -49,6 +51,8 @@ const TYPE_COLORS: Record<string, string> = {
   BANKING_SYSTEM: 'bg-cyan-500/20 text-cyan-400',
   ASSET: 'bg-amber-500/20 text-amber-400',
   MINE: 'bg-gray-500/20 text-gray-400',
+  ENEMY: 'bg-red-500/20 text-red-400',
+  SHELTER: 'bg-blue-500/20 text-blue-400',
   MINERAL_RESOURCE: 'bg-gray-500/20 text-gray-400',
   GROWN_RESOURCE: 'bg-green-500/20 text-green-400',
   REFINED_RESOURCE: 'bg-slate-500/20 text-slate-400',
@@ -191,6 +195,41 @@ function getEntityStats(entity: SerializedEntity): Array<{ label: string; value:
         value: 'Collapsed',
       });
     }
+  }
+
+  // Enemy-specific stats
+  if (entity.type === 'ENEMY' && components.ENEMY) {
+    const enemy = components.ENEMY;
+    stats.push({
+      label: 'Position',
+      value: `(${Math.round(enemy.position?.x || 0)}, ${Math.round(enemy.position?.y || 0)})`,
+    });
+    if (enemy.targetId) {
+      stats.push({
+        label: 'Status',
+        value: 'Hunting',
+      });
+    } else {
+      stats.push({
+        label: 'Status',
+        value: 'Searching',
+      });
+    }
+  }
+
+  // Shelter-specific stats
+  if (entity.type === 'SHELTER' && components.SHELTER) {
+    const shelter = components.SHELTER;
+    const occupants = shelter.occupantIds?.length || 0;
+    const capacity = shelter.capacity || 20;
+    stats.push({
+      label: 'Occupants',
+      value: `${occupants}/${capacity}`,
+    });
+    stats.push({
+      label: 'Position',
+      value: `(${Math.round(shelter.position?.x || 0)}, ${Math.round(shelter.position?.y || 0)})`,
+    });
   }
 
   return stats.slice(0, 4); // Limit to 4 stats for space
