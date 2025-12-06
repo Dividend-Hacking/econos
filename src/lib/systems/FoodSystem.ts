@@ -215,6 +215,9 @@ export class FoodSystem implements System {
   /**
    * Community care for orphans.
    * Adults with excess food can "adopt" orphans and feed them.
+   *
+   * Performance: Pre-filters potential caregivers to avoid O(orphans × participants) complexity.
+   * Now O(participants + orphans × caregivers) where caregivers << participants.
    */
   private careForOrphans(tick: Tick): void {
     const participants = this.engine.entityManager.getByType('PARTICIPANT');
@@ -222,21 +225,42 @@ export class FoodSystem implements System {
     // Find orphans who need care
     const orphansNeedingCare: Array<{ id: string; needs: NeedsComponent }> = [];
 
+    // Pre-filter potential caregivers BEFORE orphan loop to avoid O(n²)
+    // Only productive adults with enough food can be caregivers
+    const potentialCaregivers: Array<{
+      id: string;
+      inventory: InventoryComponent;
+    }> = [];
+
     for (const participant of participants) {
       const family = participant.getComponent<FamilyComponent>('FAMILY');
       const needs = participant.getComponent<NeedsComponent>('NEEDS');
       const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
 
-      if (!family || !needs || !lifespan) continue;
+      if (!lifespan) continue;
 
-      // Is this a starving orphan?
-      const isChild = lifespan.getLifeStage() === 'CHILD';
-      if (isChild && family.isOrphan && needs.isStarving()) {
-        orphansNeedingCare.push({ id: participant.id, needs });
+      // Collect starving orphans
+      if (family && needs) {
+        const isChild = lifespan.getLifeStage() === 'CHILD';
+        if (isChild && family.isOrphan && needs.isStarving()) {
+          orphansNeedingCare.push({ id: participant.id, needs });
+        }
+      }
+
+      // Collect potential caregivers (productive adults with enough food)
+      if (lifespan.isProductive() && inventory) {
+        const foodAvailable = inventory.getQuantity('food');
+        if (foodAvailable >= this.config.minFoodForAdoption) {
+          potentialCaregivers.push({ id: participant.id, inventory });
+        }
       }
     }
 
     if (orphansNeedingCare.length === 0) return;
+
+    // Track caregivers who have already adopted someone this tick
+    const assignedCaregivers = new Set<string>();
 
     // Find adults with excess food who can help
     for (const orphan of orphansNeedingCare) {
@@ -261,32 +285,28 @@ export class FoodSystem implements System {
         orphanFamily.removeCaretaker();
       }
 
-      // Find a new potential caretaker
-      for (const participant of participants) {
-        if (participant.id === orphan.id) continue;
+      // Find a new potential caretaker from pre-filtered list (much smaller than all participants)
+      for (const caregiver of potentialCaregivers) {
+        if (caregiver.id === orphan.id) continue;
+        if (assignedCaregivers.has(caregiver.id)) continue;
 
-        const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
-        const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
-
-        // Must be productive (not a child) and have enough food
-        if (!lifespan || !lifespan.isProductive()) continue;
-        if (!inventory) continue;
-
-        const foodAvailable = inventory.getQuantity('food');
+        // Re-check food availability (may have changed from previous orphan adoption)
+        const foodAvailable = caregiver.inventory.getQuantity('food');
         if (foodAvailable >= this.config.minFoodForAdoption) {
           // This adult can help the orphan
-          inventory.remove('food', this.config.foodPerTick);
+          caregiver.inventory.remove('food', this.config.foodPerTick);
           orphan.needs.eat(this.config.foodPerTick * 10);
 
           // Assign as caretaker
-          orphanFamily.assignCaretaker(participant.id);
+          orphanFamily.assignCaretaker(caregiver.id);
+          assignedCaregivers.add(caregiver.id);
 
           // Emit adoption event
           this.engine.eventBus.emit('ADOPTION', tick, {
-            sourceEntityId: participant.id,
+            sourceEntityId: caregiver.id,
             targetEntityId: orphan.id,
             data: {
-              caretakerId: participant.id,
+              caretakerId: caregiver.id,
               orphanId: orphan.id,
               foodProvided: this.config.foodPerTick,
             },

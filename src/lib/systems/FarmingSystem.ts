@@ -204,12 +204,16 @@ export class FarmingSystem implements System {
     // Track which farmers get assigned in pass 1 (sticky assignments)
     const assignedFarmers: Set<string> = new Set();
 
+    // Build Map for O(1) lookup instead of O(n) find() inside loop
+    // This fixes O(farmers × farms) → O(farmers + farms) complexity
+    const plotById = new Map(availablePlots.map(p => [p.id, p]));
+
     // PASS 1: Sticky assignments only - let ALL farmers reclaim their previous plots first
     // This prevents early-processed farmers from stealing later farmers' plots
     for (const farmer of availableFarmers) {
       const previousFarmId = previousWorkerToFarm.get(farmer.id);
       if (previousFarmId) {
-        const previousPlot = availablePlots.find(p => p.id === previousFarmId);
+        const previousPlot = plotById.get(previousFarmId);
         // Re-assign to previous plot if still in progress or ready to harvest
         if (previousPlot && previousPlot.comp.farmerId === null) {
           if (previousPlot.comp.state === 'PLANTING' ||
