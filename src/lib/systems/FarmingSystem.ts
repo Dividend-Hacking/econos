@@ -63,6 +63,9 @@ export class FarmingSystem implements System {
   /** Map of worker ID to farm ID they're working this tick */
   private workerToFarm: Map<string, string> = new Map();
 
+  /** Map of farm ID to the farmer who was working it last tick (for sticky assignment) */
+  private previousFarmToWorker: Map<string, string> = new Map();
+
   /**
    * Initializes the system with engine references.
    */
@@ -90,9 +93,16 @@ export class FarmingSystem implements System {
 
   /**
    * Clears all worker assignments from the previous tick.
+   * Saves the previous farm-to-worker mapping so we can prefer sticky assignments.
    * Workers must actively re-assign each tick to continue working.
    */
   private clearFarmWorkers(): void {
+    // Save last tick's farm-to-worker mapping for sticky assignment
+    this.previousFarmToWorker.clear();
+    for (const [workerId, farmId] of this.workerToFarm) {
+      this.previousFarmToWorker.set(farmId, workerId);
+    }
+
     this.farmWorkerIds.clear();
     this.workerToFarm.clear();
 
@@ -171,17 +181,40 @@ export class FarmingSystem implements System {
     // Determine how many farmers we need based on food supply
     const needMoreFarms = foodStats.avgFoodPerPerson < this.config.lowFoodThreshold;
 
+    // Build a reverse lookup: farmer ID -> plot they were working last tick
+    const previousWorkerToFarm: Map<string, string> = new Map();
+    for (const [farmId, workerId] of this.previousFarmToWorker) {
+      previousWorkerToFarm.set(workerId, farmId);
+    }
+
     // Assign farmers to existing plots first
     for (const farmer of availableFarmers) {
       // Find a plot this farmer can work
       let assignedPlot: { id: string; comp: FarmPlotComponent; entity: any } | null = null;
 
-      // Prefer plots in progress (PLANTING or GROWING) to complete them
-      for (const plot of availablePlots) {
-        if (plot.comp.farmerId === null) {
-          if (plot.comp.state === 'PLANTING' || plot.comp.state === 'GROWING') {
-            assignedPlot = plot;
-            break;
+      // STICKY ASSIGNMENT: First, check if this farmer was working a plot last tick
+      // and that plot is still in progress (not harvested/empty) - keep them there
+      const previousFarmId = previousWorkerToFarm.get(farmer.id);
+      if (previousFarmId) {
+        const previousPlot = availablePlots.find(p => p.id === previousFarmId);
+        // Re-assign to previous plot if it's still available and in progress or ready to harvest
+        if (previousPlot && previousPlot.comp.farmerId === null) {
+          if (previousPlot.comp.state === 'PLANTING' ||
+              previousPlot.comp.state === 'GROWING' ||
+              previousPlot.comp.state === 'HARVEST') {
+            assignedPlot = previousPlot;
+          }
+        }
+      }
+
+      // If no sticky assignment, prefer any plots in progress (PLANTING or GROWING)
+      if (!assignedPlot) {
+        for (const plot of availablePlots) {
+          if (plot.comp.farmerId === null) {
+            if (plot.comp.state === 'PLANTING' || plot.comp.state === 'GROWING') {
+              assignedPlot = plot;
+              break;
+            }
           }
         }
       }
