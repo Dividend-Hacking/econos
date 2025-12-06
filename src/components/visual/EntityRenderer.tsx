@@ -284,6 +284,8 @@ export const EntityRenderer = memo(function EntityRenderer({
             left: position.x - SPRITE_SIZE / 2,
             top: position.y - SPRITE_SIZE / 2,
             cursor: isInteractive ? 'pointer' : 'default',
+            // Smooth movement transition instead of teleporting
+            transition: 'left 0.4s ease-out, top 0.4s ease-out',
           }}
           onMouseEnter={() => handleMouseEnter(entity, position.x, position.y)}
           onMouseLeave={handleMouseLeave}
