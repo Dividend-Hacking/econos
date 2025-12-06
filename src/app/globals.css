@@ -1,8 +1,25 @@
+/**
+ * Global Styles - Econos Economic Simulation
+ *
+ * Imports Tailwind CSS and custom theme styles.
+ * Sets up base typography and color scheme.
+ */
+
 @import "tailwindcss";
 
+/* Import custom theme styles */
+@import "../styles/glassmorphism.css";
+@import "../styles/bloomberg.css";
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Dark theme by default for simulation aesthetic */
+  --background: #0a0a1a;
+  --foreground: #ffffff;
+
+  /* Glass properties */
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-blur: 20px;
 }
 
 @theme inline {
@@ -12,15 +29,48 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+/* Always use dark theme for this app */
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Monospace for data */
+.font-mono {
+  font-family: var(--font-mono), 'JetBrains Mono', 'Fira Code', 'SF Mono', Consolas, monospace;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Focus styles */
+*:focus-visible {
+  outline: 2px solid rgba(59, 130, 246, 0.5);
+  outline-offset: 2px;
+}
+
+/* Selection styling */
+::selection {
+  background: rgba(139, 92, 246, 0.4);
+  color: white;
 }

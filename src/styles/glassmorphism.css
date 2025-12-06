@@ -1,0 +1,346 @@
+/**
+ * Glassmorphism Theme Styles
+ *
+ * Creates a frosted glass aesthetic with colorful floating orbs.
+ * The key to glassmorphism is having interesting visual elements
+ * BEHIND the glass panels that become blurred and visible through them.
+ */
+
+/* ========================================
+   CSS VARIABLES
+   ======================================== */
+
+:root {
+  /* Glass properties */
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg-strong: rgba(255, 255, 255, 0.12);
+  --glass-bg-hover: rgba(255, 255, 255, 0.15);
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-blur: 20px;
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+
+  /* Background */
+  --bg-primary: #0a0a1a;
+  --bg-secondary: #0f0f2a;
+  --bg-gradient: linear-gradient(135deg, #0a0a1a 0%, #1a1a3a 50%, #0a0a1a 100%);
+
+  /* Text colors */
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.8);
+  --text-tertiary: rgba(255, 255, 255, 0.5);
+  --text-muted: rgba(255, 255, 255, 0.3);
+
+  /* Accent colors */
+  --accent-blue: #3b82f6;
+  --accent-purple: #8b5cf6;
+  --accent-pink: #ec4899;
+  --accent-cyan: #06b6d4;
+  --accent-green: #10b981;
+  --accent-orange: #f97316;
+
+  /* Status colors */
+  --success: #10b981;
+  --success-bg: rgba(16, 185, 129, 0.2);
+  --warning: #f59e0b;
+  --warning-bg: rgba(245, 158, 11, 0.2);
+  --error: #ef4444;
+  --error-bg: rgba(239, 68, 68, 0.2);
+  --info: #3b82f6;
+  --info-bg: rgba(59, 130, 246, 0.2);
+
+  /* Card styling */
+  --card-radius: 16px;
+  --card-radius-sm: 8px;
+  --card-radius-lg: 24px;
+
+  /* Chart colors */
+  --chart-1: #3b82f6;
+  --chart-2: #8b5cf6;
+  --chart-3: #ec4899;
+  --chart-4: #06b6d4;
+  --chart-5: #10b981;
+  --chart-grid: rgba(255, 255, 255, 0.05);
+}
+
+/* ========================================
+   BACKGROUND WITH FLOATING ORBS
+   ======================================== */
+
+.orb-background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--bg-gradient);
+}
+
+.orb-background::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    /* Large purple orb - top left */
+    radial-gradient(circle 500px at 5% 10%, rgba(139, 92, 246, 0.4) 0%, transparent 60%),
+    /* Pink orb - top right */
+    radial-gradient(circle 400px at 90% 15%, rgba(236, 72, 153, 0.35) 0%, transparent 60%),
+    /* Blue orb - middle left */
+    radial-gradient(circle 350px at 10% 50%, rgba(59, 130, 246, 0.35) 0%, transparent 60%),
+    /* Cyan orb - bottom right */
+    radial-gradient(circle 450px at 85% 80%, rgba(6, 182, 212, 0.3) 0%, transparent 60%),
+    /* Green orb - bottom left */
+    radial-gradient(circle 300px at 20% 85%, rgba(16, 185, 129, 0.25) 0%, transparent 60%),
+    /* Orange accent - center right */
+    radial-gradient(circle 250px at 70% 45%, rgba(249, 115, 22, 0.2) 0%, transparent 60%);
+}
+
+/* Animated orbs */
+@keyframes float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -30px) scale(1.05); }
+  66% { transform: translate(-20px, 20px) scale(0.95); }
+}
+
+.orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  animation: float 20s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.orb-purple {
+  width: 500px;
+  height: 500px;
+  background: rgba(139, 92, 246, 0.4);
+  top: -100px;
+  left: -100px;
+  animation-delay: 0s;
+}
+
+.orb-pink {
+  width: 400px;
+  height: 400px;
+  background: rgba(236, 72, 153, 0.35);
+  top: 0;
+  right: -50px;
+  animation-delay: -5s;
+  animation-duration: 25s;
+}
+
+.orb-blue {
+  width: 350px;
+  height: 350px;
+  background: rgba(59, 130, 246, 0.35);
+  top: 40%;
+  left: -50px;
+  animation-delay: -10s;
+  animation-duration: 22s;
+}
+
+.orb-cyan {
+  width: 450px;
+  height: 450px;
+  background: rgba(6, 182, 212, 0.3);
+  bottom: -100px;
+  right: -50px;
+  animation-delay: -15s;
+  animation-duration: 28s;
+}
+
+/* ========================================
+   GLASS PANELS
+   ======================================== */
+
+.glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--card-radius);
+  box-shadow: var(--glass-shadow);
+  position: relative;
+  z-index: 1;
+}
+
+/* Top shine effect */
+.glass-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  border-radius: var(--card-radius) var(--card-radius) 0 0;
+}
+
+.glass-panel-strong {
+  background: var(--glass-bg-strong);
+}
+
+.glass-panel:hover {
+  background: var(--glass-bg-hover);
+}
+
+/* ========================================
+   GLASS BUTTONS
+   ======================================== */
+
+.glass-button {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  padding: 8px 16px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.glass-button:hover {
+  background: var(--glass-bg-hover);
+  transform: translateY(-1px);
+}
+
+.glass-button:active {
+  transform: translateY(0);
+}
+
+.glass-button-primary {
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+  border: none;
+}
+
+.glass-button-primary:hover {
+  background: linear-gradient(135deg, var(--accent-purple), var(--accent-pink));
+  box-shadow: 0 4px 20px rgba(139, 92, 246, 0.4);
+}
+
+/* ========================================
+   GLASS INPUTS
+   ======================================== */
+
+.glass-input {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  padding: 10px 14px;
+  transition: all 0.2s ease;
+  width: 100%;
+}
+
+.glass-input::placeholder {
+  color: var(--text-muted);
+}
+
+.glass-input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+/* ========================================
+   BADGES
+   ======================================== */
+
+.glass-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.glass-badge-success {
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.glass-badge-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.glass-badge-error {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.glass-badge-info {
+  background: var(--info-bg);
+  border-color: var(--info);
+  color: var(--info);
+}
+
+/* ========================================
+   SCROLLBAR
+   ======================================== */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* ========================================
+   DIVIDERS
+   ======================================== */
+
+.glass-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+}
+
+.glass-divider-vertical {
+  width: 1px;
+  height: 100%;
+  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+}
+
+/* ========================================
+   UTILITY CLASSES
+   ======================================== */
+
+.text-gradient {
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple), var(--accent-pink));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.glow-blue {
+  box-shadow: 0 0 30px rgba(59, 130, 246, 0.3);
+}
+
+.glow-purple {
+  box-shadow: 0 0 30px rgba(139, 92, 246, 0.3);
+}
+
+.glow-green {
+  box-shadow: 0 0 30px rgba(16, 185, 129, 0.3);
+}

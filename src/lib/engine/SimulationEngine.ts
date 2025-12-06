@@ -1,0 +1,642 @@
+/**
+ * SimulationEngine - Core Simulation Orchestrator
+ *
+ * The SimulationEngine is the heart of the economic simulation.
+ * It coordinates all other components:
+ * - Clock: Time management
+ * - EntityManager: Entity lifecycle
+ * - EventBus: Event communication
+ * - Systems: Game logic
+ *
+ * The engine runs in a tick-based loop:
+ * 1. Advance clock
+ * 2. Run all systems in order
+ * 3. Process events
+ * 4. Clean up removed entities
+ * 5. Calculate metrics
+ */
+
+import type {
+  SimulationConfig,
+  SimulationState,
+  SimulationMetrics,
+  Tick,
+  EntityType,
+  SerializedEntity,
+} from '@/types';
+import { Clock } from './Clock';
+import { EventBus } from './EventBus';
+import { EntityManager } from './EntityManager';
+import { SeededRandom } from '@/lib/utils/random';
+import { Entity } from '@/lib/entities/base/Entity';
+import {
+  WalletComponent,
+  InventoryComponent,
+  LifespanComponent,
+  LaborComponent,
+  NeedsComponent,
+} from '@/lib/entities/base/Component';
+
+/**
+ * Base interface for simulation systems.
+ * Systems contain the logic that processes entities each tick.
+ */
+export interface System {
+  /** Unique name for this system */
+  readonly name: string;
+
+  /** Priority for execution order (lower = earlier) */
+  readonly priority: number;
+
+  /**
+   * Initializes the system with engine references.
+   * Called once when the system is registered.
+   */
+  initialize?(engine: SimulationEngine): void;
+
+  /**
+   * Updates the system for one tick.
+   * Called every tick in priority order.
+   *
+   * @param tick - Current simulation tick
+   */
+  update(tick: Tick): void;
+
+  /**
+   * Cleans up the system.
+   * Called when the simulation is stopped.
+   */
+  cleanup?(): void;
+}
+
+/**
+ * SimulationEngine class - Main simulation orchestrator.
+ *
+ * @example
+ * const config = getBasePreset();
+ * const engine = new SimulationEngine(config);
+ * await engine.initialize();
+ * engine.start();
+ */
+export class SimulationEngine {
+  /** Simulation configuration */
+  readonly config: SimulationConfig;
+
+  /** Time management */
+  readonly clock: Clock;
+
+  /** Event system */
+  readonly eventBus: EventBus;
+
+  /** Entity management */
+  readonly entityManager: EntityManager;
+
+  /** Seeded random number generator */
+  readonly random: SeededRandom;
+
+  /** Registered systems */
+  private systems: System[] = [];
+
+  /** Whether the simulation is currently running */
+  private running: boolean = false;
+
+  /** Whether the simulation is paused */
+  private paused: boolean = false;
+
+  /** Current playback speed multiplier */
+  private speed: number = 1;
+
+  /** Timer ID for auto-run mode */
+  private tickTimer: NodeJS.Timeout | null = null;
+
+  /** Callback for state updates (for UI) */
+  private onStateChange?: (state: SimulationState) => void;
+
+  /** Cached metrics for efficiency */
+  private cachedMetrics: SimulationMetrics | null = null;
+
+  /** Last tick when metrics were calculated */
+  private lastMetricsTick: Tick = -1;
+
+  /**
+   * Creates a new SimulationEngine.
+   *
+   * @param config - The simulation configuration
+   */
+  constructor(config: SimulationConfig) {
+    this.config = config;
+    this.clock = new Clock({
+      tickRate: config.tickRate,
+      ticksPerDay: config.ticksPerDay,
+    });
+    this.eventBus = new EventBus();
+    this.entityManager = new EntityManager();
+    this.random = new SeededRandom(config.seed);
+  }
+
+  /**
+   * Initializes the simulation with starting entities and systems.
+   * Must be called before start().
+   */
+  async initialize(): Promise<void> {
+    // Create the singleton entities (Government, Central Bank, Banking System)
+    this.createGovernment();
+    this.createCentralBank();
+    this.createBankingSystem();
+
+    // Create initial participants
+    await this.createInitialPopulation();
+
+    // Create initial resources and assets
+    this.createInitialResources();
+    this.createInitialAssets();
+
+    // Initialize all registered systems
+    for (const system of this.systems) {
+      if (system.initialize) {
+        system.initialize(this);
+      }
+    }
+
+    console.log(
+      `[SimulationEngine] Initialized with ${this.entityManager.count()} entities`
+    );
+  }
+
+  /**
+   * Registers a system with the engine.
+   * Systems are sorted by priority after registration.
+   *
+   * @param system - The system to register
+   */
+  registerSystem(system: System): void {
+    this.systems.push(system);
+    // Sort by priority
+    this.systems.sort((a, b) => a.priority - b.priority);
+  }
+
+  /**
+   * Unregisters a system by name.
+   *
+   * @param name - The system name
+   */
+  unregisterSystem(name: string): void {
+    const index = this.systems.findIndex((s) => s.name === name);
+    if (index >= 0) {
+      const system = this.systems[index];
+      if (system.cleanup) {
+        system.cleanup();
+      }
+      this.systems.splice(index, 1);
+    }
+  }
+
+  /**
+   * Gets a registered system by name.
+   *
+   * @param name - The system name
+   * @returns The system, or undefined
+   */
+  getSystem<T extends System>(name: string): T | undefined {
+    return this.systems.find((s) => s.name === name) as T | undefined;
+  }
+
+  /**
+   * Starts the simulation in auto-run mode.
+   * The simulation will automatically advance ticks at the configured rate.
+   */
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.paused = false;
+    this.scheduleNextTick();
+  }
+
+  /**
+   * Pauses the simulation.
+   * Can be resumed with resume().
+   */
+  pause(): void {
+    this.paused = true;
+    if (this.tickTimer) {
+      clearTimeout(this.tickTimer);
+      this.tickTimer = null;
+    }
+  }
+
+  /**
+   * Resumes a paused simulation.
+   */
+  resume(): void {
+    if (!this.running || !this.paused) return;
+    this.paused = false;
+    this.scheduleNextTick();
+  }
+
+  /**
+   * Stops the simulation completely.
+   */
+  stop(): void {
+    this.running = false;
+    this.paused = false;
+    if (this.tickTimer) {
+      clearTimeout(this.tickTimer);
+      this.tickTimer = null;
+    }
+
+    // Cleanup systems
+    for (const system of this.systems) {
+      if (system.cleanup) {
+        system.cleanup();
+      }
+    }
+  }
+
+  /**
+   * Advances the simulation by one tick.
+   * Can be called manually for step-by-step execution.
+   *
+   * @returns The new simulation state
+   */
+  tick(): SimulationState {
+    // Advance clock
+    this.clock.tick();
+    const currentTick = this.clock.getCurrentTick();
+
+    // Run all systems in order
+    for (const system of this.systems) {
+      system.update(currentTick);
+    }
+
+    // Process event queue
+    this.eventBus.processQueue();
+
+    // Clean up removed entities
+    this.entityManager.processRemovals();
+
+    // Invalidate metrics cache
+    this.cachedMetrics = null;
+
+    // Get current state
+    const state = this.getState();
+
+    // Notify listeners
+    if (this.onStateChange) {
+      this.onStateChange(state);
+    }
+
+    return state;
+  }
+
+  /**
+   * Gets the current simulation state.
+   *
+   * @returns The current state
+   */
+  getState(): SimulationState {
+    return {
+      tick: this.clock.getCurrentTick(),
+      isRunning: this.running,
+      isPaused: this.paused,
+      speed: this.speed,
+      entities: this.entityManager.serialize(),
+      metrics: this.getMetrics(),
+      config: this.config,
+    };
+  }
+
+  /**
+   * Gets the current simulation metrics.
+   * Metrics are cached and only recalculated when needed.
+   *
+   * @returns Current metrics
+   */
+  getMetrics(): SimulationMetrics {
+    const currentTick = this.clock.getCurrentTick();
+
+    if (this.cachedMetrics && this.lastMetricsTick === currentTick) {
+      return this.cachedMetrics;
+    }
+
+    this.cachedMetrics = this.calculateMetrics();
+    this.lastMetricsTick = currentTick;
+    return this.cachedMetrics;
+  }
+
+  /**
+   * Sets the playback speed.
+   *
+   * @param speed - Speed multiplier (1 = normal, 2 = 2x, etc.)
+   */
+  setSpeed(speed: number): void {
+    this.speed = Math.max(0.1, Math.min(10, speed));
+    // Reschedule if running
+    if (this.running && !this.paused && this.tickTimer) {
+      clearTimeout(this.tickTimer);
+      this.scheduleNextTick();
+    }
+  }
+
+  /**
+   * Gets the current playback speed.
+   *
+   * @returns Speed multiplier
+   */
+  getSpeed(): number {
+    return this.speed;
+  }
+
+  /**
+   * Sets a callback for state changes.
+   *
+   * @param callback - Function to call when state changes
+   */
+  onStateUpdate(callback: (state: SimulationState) => void): void {
+    this.onStateChange = callback;
+  }
+
+  /**
+   * Checks if the simulation is running.
+   */
+  isRunning(): boolean {
+    return this.running;
+  }
+
+  /**
+   * Checks if the simulation is paused.
+   */
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
+   * Schedules the next tick based on speed.
+   */
+  private scheduleNextTick(): void {
+    if (!this.running || this.paused) return;
+
+    const delay = this.config.tickRate / this.speed;
+    this.tickTimer = setTimeout(() => {
+      this.tick();
+      this.scheduleNextTick();
+    }, delay);
+  }
+
+  /**
+   * Creates the Government entity.
+   */
+  private createGovernment(): void {
+    const gov = this.entityManager.create('GOVERNMENT', 0);
+    gov.name = 'Federal Government';
+
+    gov.addComponent(new WalletComponent(this.config.government.initialTreasury));
+    gov.addComponent(new InventoryComponent());
+
+    this.entityManager.indexComponent(gov.id, 'WALLET');
+    this.entityManager.indexComponent(gov.id, 'INVENTORY');
+  }
+
+  /**
+   * Creates the Central Bank entity.
+   */
+  private createCentralBank(): void {
+    const cb = this.entityManager.create('CENTRAL_BANK', 0);
+    cb.name = 'Central Bank';
+
+    cb.addComponent(new WalletComponent(this.config.centralBank.initialReserves));
+    cb.addComponent(new InventoryComponent());
+
+    this.entityManager.indexComponent(cb.id, 'WALLET');
+    this.entityManager.indexComponent(cb.id, 'INVENTORY');
+  }
+
+  /**
+   * Creates the Banking System entity.
+   */
+  private createBankingSystem(): void {
+    const bank = this.entityManager.create('BANKING_SYSTEM', 0);
+    bank.name = 'Commercial Banking System';
+
+    bank.addComponent(new WalletComponent(this.config.banking.initialCapital));
+
+    this.entityManager.indexComponent(bank.id, 'WALLET');
+  }
+
+  /**
+   * Creates the initial population of participants.
+   */
+  private async createInitialPopulation(): Promise<void> {
+    const { population } = this.config;
+
+    for (let i = 0; i < population.initialCount; i++) {
+      const participant = this.entityManager.create('PARTICIPANT', 0);
+
+      // Random age based on distribution
+      const age = this.random.nextInt(
+        population.ageDistribution.min,
+        population.ageDistribution.max
+      );
+
+      // Random initial wealth using Pareto distribution for inequality
+      const wealth = this.random.nextPareto(
+        population.wealthDistribution.min,
+        2 - population.wealthDistribution.gini
+      );
+      const cappedWealth = Math.min(wealth, population.wealthDistribution.max);
+
+      // Determine primary skill based on distribution
+      const skillRoll = this.random.next();
+      let primarySkill = 'SERVICE';
+      let cumulative = 0;
+      for (const [skill, weight] of Object.entries(population.skillDistribution)) {
+        cumulative += weight;
+        if (skillRoll < cumulative) {
+          primarySkill = skill;
+          break;
+        }
+      }
+
+      // Create skill levels (higher for primary skill)
+      const skills: Record<string, number> = {
+        MINING: primarySkill === 'MINING' ? 0.8 : this.random.nextFloat(0.2, 0.5),
+        FARMING: primarySkill === 'FARMING' ? 0.8 : this.random.nextFloat(0.2, 0.5),
+        INDUSTRIAL: primarySkill === 'INDUSTRIAL' ? 0.8 : this.random.nextFloat(0.2, 0.5),
+        SERVICE: primarySkill === 'SERVICE' ? 0.8 : this.random.nextFloat(0.2, 0.5),
+      };
+
+      // Calculate max age (varies by individual)
+      const maxAge = this.random.nextInt(70, 90) * this.config.ticksPerDay * 365;
+
+      // Add components
+      participant.addComponent(new WalletComponent(cappedWealth));
+      participant.addComponent(new InventoryComponent());
+      participant.addComponent(new LaborComponent(1, skills));
+      participant.addComponent(new NeedsComponent(100, 0.5));
+      participant.addComponent(
+        new LifespanComponent(age * this.config.ticksPerDay * 365, maxAge, 100, 0)
+      );
+
+      // Index components
+      for (const type of participant.getComponentTypes()) {
+        this.entityManager.indexComponent(participant.id, type);
+      }
+
+      // Name for debugging
+      participant.name = `Participant ${i + 1}`;
+      participant.addTag(primarySkill.toLowerCase());
+    }
+  }
+
+  /**
+   * Creates initial resource entities based on config.
+   */
+  private createInitialResources(): void {
+    // Create mineral resource pools (represent world supply)
+    for (const [name, amount] of Object.entries(this.config.world.mineralDeposits)) {
+      const resource = this.entityManager.create('MINERAL_RESOURCE', 0);
+      resource.name = name;
+      resource.addComponent(new InventoryComponent());
+      resource.getComponent<InventoryComponent>('INVENTORY')?.add(name, amount);
+
+      this.entityManager.indexComponent(resource.id, 'INVENTORY');
+    }
+  }
+
+  /**
+   * Creates initial assets based on config.
+   */
+  private createInitialAssets(): void {
+    // Create some starting assets for the economy
+    const assetConfigs = [
+      ...this.config.assets.mining.map((a) => ({ ...a, type: 'MINING' as const })),
+      ...this.config.assets.farming.map((a) => ({ ...a, type: 'FARMING' as const })),
+      ...this.config.assets.industrial.map((a) => ({ ...a, type: 'INDUSTRIAL' as const })),
+    ];
+
+    // Create a few of each type
+    for (const assetConfig of assetConfigs) {
+      const count = Math.max(1, Math.floor(this.config.population.initialCount / 50));
+
+      for (let i = 0; i < count; i++) {
+        const asset = this.entityManager.create('ASSET', 0);
+        asset.name = `${assetConfig.name} ${i + 1}`;
+        asset.addTag(assetConfig.type.toLowerCase());
+
+        asset.addComponent(
+          new LifespanComponent(0, assetConfig.maxHealth * 100, assetConfig.maxHealth, assetConfig.decayRate)
+        );
+
+        this.entityManager.indexComponent(asset.id, 'LIFESPAN');
+      }
+    }
+  }
+
+  /**
+   * Calculates all simulation metrics.
+   */
+  private calculateMetrics(): SimulationMetrics {
+    const tick = this.clock.getCurrentTick();
+    const participants = this.entityManager.getByType('PARTICIPANT');
+
+    // Population metrics
+    const population = participants.length;
+    const employed = participants.filter((p) => {
+      const labor = p.getComponent<LaborComponent>('LABOR');
+      return labor?.isEmployed;
+    }).length;
+
+    // Wealth metrics
+    let totalWealth = 0;
+    const wealths: number[] = [];
+    for (const p of participants) {
+      const wallet = p.getComponent<WalletComponent>('WALLET');
+      if (wallet) {
+        totalWealth += wallet.balance;
+        wealths.push(wallet.balance);
+      }
+    }
+
+    // Gini coefficient calculation
+    wealths.sort((a, b) => a - b);
+    let gini = 0;
+    if (wealths.length > 0) {
+      let sumOfDifferences = 0;
+      for (let i = 0; i < wealths.length; i++) {
+        for (let j = 0; j < wealths.length; j++) {
+          sumOfDifferences += Math.abs(wealths[i] - wealths[j]);
+        }
+      }
+      gini = sumOfDifferences / (2 * wealths.length * wealths.length * (totalWealth / wealths.length || 1));
+    }
+
+    // Government metrics
+    const government = this.entityManager.getByType('GOVERNMENT')[0];
+    const treasury = government?.getComponent<WalletComponent>('WALLET')?.balance || 0;
+
+    // Banking metrics
+    const bankingSystem = this.entityManager.getByType('BANKING_SYSTEM')[0];
+    const bankCapital = bankingSystem?.getComponent<WalletComponent>('WALLET')?.balance || 0;
+
+    // Central bank metrics
+    const centralBank = this.entityManager.getByType('CENTRAL_BANK')[0];
+    const cbReserves = centralBank?.getComponent<WalletComponent>('WALLET')?.balance || 0;
+
+    // Money supply (simplified: all wallet balances)
+    let moneySupply = totalWealth + treasury + bankCapital + cbReserves;
+
+    return {
+      tick,
+      population,
+      births: 0, // Would track from events
+      deaths: 0,
+      employmentRate: population > 0 ? employed / population : 0,
+      moneySupply,
+      velocity: 0, // Would calculate from transaction history
+      inflation: 0, // Would calculate from price history
+      totalDeposits: 0,
+      totalLoans: 0,
+      loanToDepositRatio: 0,
+      taxRevenue: 0,
+      governmentSpending: 0,
+      deficit: 0,
+      treasury,
+      gdp: 0, // Would calculate from production
+      gdpGrowth: 0,
+      totalProduction: {},
+      totalConsumption: {},
+      averagePrices: {},
+      priceIndex: 100,
+      giniCoefficient: Math.min(1, Math.max(0, gini)),
+      averageWealth: population > 0 ? totalWealth / population : 0,
+      medianWealth: wealths.length > 0 ? wealths[Math.floor(wealths.length / 2)] : 0,
+    };
+  }
+
+  /**
+   * Serializes the engine state for persistence.
+   */
+  serialize(): {
+    tick: Tick;
+    entities: SerializedEntity[];
+    events: unknown[];
+  } {
+    return {
+      tick: this.clock.getCurrentTick(),
+      entities: this.entityManager.serialize(),
+      events: this.eventBus.serializeHistory(1000),
+    };
+  }
+
+  /**
+   * Resets the engine to initial state.
+   */
+  reset(): void {
+    this.stop();
+    this.clock.reset();
+    this.eventBus.reset();
+    this.entityManager.clear();
+    this.random.reset();
+    this.cachedMetrics = null;
+    this.lastMetricsTick = -1;
+  }
+}

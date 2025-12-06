@@ -1,0 +1,539 @@
+/**
+ * Bloomberg Terminal Aesthetic Styles
+ *
+ * Creates a professional, data-dense financial dashboard feel.
+ * Inspired by Bloomberg Terminal and other trading platforms.
+ *
+ * Key characteristics:
+ * - Monospace fonts for data
+ * - Dense information layout
+ * - Color-coded price movements (green up, red down)
+ * - Blinking/flashing updates
+ * - Dark theme with high contrast data
+ */
+
+/* ========================================
+   TYPOGRAPHY
+   ======================================== */
+
+.font-mono {
+  font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Consolas, monospace;
+}
+
+.font-terminal {
+  font-family: 'Courier New', Courier, monospace;
+  letter-spacing: -0.02em;
+}
+
+/* ========================================
+   DATA DISPLAY
+   ======================================== */
+
+.data-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.data-value-lg {
+  font-size: 24px;
+}
+
+.data-value-xl {
+  font-size: 32px;
+}
+
+.data-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+}
+
+/* Price change indicators */
+.data-positive {
+  color: #10b981; /* Green */
+}
+
+.data-negative {
+  color: #ef4444; /* Red */
+}
+
+.data-neutral {
+  color: #6b7280; /* Gray */
+}
+
+/* Blinking update animation */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.data-updated {
+  animation: blink 0.3s ease-in-out 2;
+}
+
+/* Flash on change */
+@keyframes flash-green {
+  0% { background-color: rgba(16, 185, 129, 0.3); }
+  100% { background-color: transparent; }
+}
+
+@keyframes flash-red {
+  0% { background-color: rgba(239, 68, 68, 0.3); }
+  100% { background-color: transparent; }
+}
+
+.flash-positive {
+  animation: flash-green 0.5s ease-out;
+}
+
+.flash-negative {
+  animation: flash-red 0.5s ease-out;
+}
+
+/* ========================================
+   TICKER TAPE
+   ======================================== */
+
+.ticker-container {
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.3);
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.ticker-content {
+  display: flex;
+  animation: scroll-left 30s linear infinite;
+  white-space: nowrap;
+}
+
+@keyframes scroll-left {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.ticker-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 24px;
+  gap: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+
+.ticker-item-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.ticker-item-value {
+  font-weight: 600;
+}
+
+.ticker-item-change {
+  font-size: 11px;
+}
+
+/* ========================================
+   DATA GRID / TABLE
+   ======================================== */
+
+.data-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+
+.data-grid th {
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--glass-border);
+  background: rgba(0, 0, 0, 0.2);
+  font-weight: 600;
+}
+
+.data-grid td {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+}
+
+.data-grid tr:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.data-grid .col-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-grid .col-positive {
+  color: #10b981;
+}
+
+.data-grid .col-negative {
+  color: #ef4444;
+}
+
+/* ========================================
+   STATS CARDS
+   ======================================== */
+
+.stats-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stats-card-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+}
+
+.stats-card-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.stats-card-change {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stats-card-sparkline {
+  height: 30px;
+  margin-top: 8px;
+}
+
+/* ========================================
+   MINI CHARTS / SPARKLINES
+   ======================================== */
+
+.sparkline {
+  width: 100%;
+  height: 30px;
+}
+
+.sparkline-positive {
+  stroke: #10b981;
+  fill: url(#gradient-green);
+}
+
+.sparkline-negative {
+  stroke: #ef4444;
+  fill: url(#gradient-red);
+}
+
+/* ========================================
+   CONTROL PANEL
+   ======================================== */
+
+.control-panel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+}
+
+.control-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.control-button:hover {
+  background: var(--glass-bg-hover);
+  color: var(--text-primary);
+}
+
+.control-button-active {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: white;
+}
+
+.control-button-play {
+  background: var(--success);
+  border-color: var(--success);
+  color: white;
+}
+
+.control-button-pause {
+  background: var(--warning);
+  border-color: var(--warning);
+  color: black;
+}
+
+/* Speed indicator */
+.speed-display {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 4px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+}
+
+/* ========================================
+   TIME DISPLAY
+   ======================================== */
+
+.time-display {
+  font-family: 'JetBrains Mono', monospace;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.time-display-tick {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.time-display-date {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* ========================================
+   EVENT LOG
+   ======================================== */
+
+.event-log {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.event-log-item {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.event-log-item:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.event-log-time {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.event-log-type {
+  font-weight: 600;
+  flex-shrink: 0;
+  width: 100px;
+}
+
+.event-log-type-birth {
+  color: #10b981;
+}
+
+.event-log-type-death {
+  color: #ef4444;
+}
+
+.event-log-type-transaction {
+  color: #3b82f6;
+}
+
+.event-log-type-policy {
+  color: #8b5cf6;
+}
+
+.event-log-message {
+  color: var(--text-secondary);
+}
+
+/* ========================================
+   SIDEBAR NAVIGATION
+   ======================================== */
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 13px;
+}
+
+.sidebar-nav-item:hover {
+  background: var(--glass-bg);
+  color: var(--text-primary);
+}
+
+.sidebar-nav-item-active {
+  background: var(--glass-bg-strong);
+  color: var(--text-primary);
+}
+
+.sidebar-nav-item-icon {
+  width: 18px;
+  height: 18px;
+  opacity: 0.7;
+}
+
+/* ========================================
+   CHART CONTAINERS
+   ======================================== */
+
+.chart-container {
+  height: 200px;
+  padding: 12px;
+}
+
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.chart-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.chart-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+}
+
+.chart-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-tertiary);
+}
+
+.chart-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* ========================================
+   ENTITY CARDS
+   ======================================== */
+
+.entity-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entity-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.entity-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.entity-card-type {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.entity-card-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.entity-card-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.entity-card-stat-label {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.entity-card-stat-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ========================================
+   LOADING STATES
+   ======================================== */
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+.loading-pulse {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.skeleton {
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.1) 50%,
+    rgba(255, 255, 255, 0.05) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s ease-in-out infinite;
+  border-radius: 4px;
+}
+
+@keyframes skeleton-loading {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
