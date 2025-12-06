@@ -287,6 +287,8 @@ export class EnemySystem implements System {
    * Processes enemy attacks - enemies within shootRange kill nearby participants.
    * Each enemy can kill up to killsPerTick participants per tick (default 3).
    * This makes enemies extremely deadly, emphasizing the need for shelter protection.
+   *
+   * Performance: getValidTargets() is called once outside the loop to avoid O(n²).
    */
   private processAttacks(tick: Tick): void {
     const enemies = this.engine.entityManager.getByType('ENEMY');
@@ -295,6 +297,10 @@ export class EnemySystem implements System {
     // Track killed participants this tick to avoid double-killing
     const killedThisTick = new Set<string>();
 
+    // Get valid targets ONCE outside the loop to avoid O(n²) complexity
+    // This was previously inside the enemy loop, causing browser freeze
+    const validTargets = this.getValidTargets(participants);
+
     for (const enemy of enemies) {
       const enemyComp = enemy.getComponent<EnemyComponent>('ENEMY');
       if (!enemyComp) continue;
@@ -302,8 +308,7 @@ export class EnemySystem implements System {
       const enemyPos = enemyComp.position;
       let killCount = 0;
 
-      // Get all valid (unprotected, alive) targets sorted by distance
-      const validTargets = this.getValidTargets(participants);
+      // Filter and sort pre-calculated targets for this enemy's position
       const nearbyTargets = validTargets
         .filter(t => !killedThisTick.has(t.id))
         .map(t => ({
