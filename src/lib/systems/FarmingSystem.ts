@@ -1,13 +1,17 @@
 /**
- * FarmingSystem - Manages farm plots and crop cycles.
+ * FarmingSystem - Manages farm plot creation, cultivation, and harvesting.
  *
- * Farm plots follow a 3-tick growth cycle:
- * 1. PLANTING (Tick 1): Seeds are planted
- * 2. GROWING (Tick 2): Crops are growing
- * 3. HARVEST (Tick 3): Crops ready to harvest, yields 100 food
+ * Farm plots are created dynamically by participants when system food is low:
+ * - Anyone productive (YOUNG_ADULT, ADULT, OLD) can create and work farms
+ * - Farms are created when average food per person drops below threshold
+ * - Workers must actively work farms each tick for them to progress
+ * - Workers are positioned at their farm plots (like miners at mines)
  *
- * After harvest, the plot returns to EMPTY state.
- * Only productive participants (YOUNG_ADULT, ADULT, OLD) can farm.
+ * Farm growth cycle (requires active worker each tick):
+ * 1. EMPTY → PLANTING (worker plants seeds)
+ * 2. PLANTING → GROWING (worker tends crops)
+ * 3. GROWING → HARVEST (worker continues tending)
+ * 4. HARVEST → food collected, back to EMPTY
  *
  * This system runs before ProductionSystem to ensure farm plots
  * are processed before other production activities.
@@ -20,16 +24,44 @@ import {
   InventoryComponent,
   LifespanComponent,
   FarmPlotComponent,
+  PositionComponent,
+  LaborComponent,
 } from '@/lib/entities/base/Component';
 
 /**
- * FarmingSystem - Handles farm plot state advancement and harvesting.
+ * Configuration for the farming system.
+ */
+interface FarmingConfig {
+  /** Average food per person below which new farms are created */
+  lowFoodThreshold: number;
+  /** Grid size for positioning new farms */
+  gridSize: number;
+  /** Maximum farms one participant can work */
+  maxFarmsPerWorker: number;
+}
+
+/**
+ * FarmingSystem - Handles dynamic farm creation, cultivation, and harvesting.
+ * Participants create farms when food is scarce and must actively work them.
  */
 export class FarmingSystem implements System {
   readonly name = 'FarmingSystem';
   readonly priority = SYSTEM_PRIORITIES.FARMING;
 
   private engine!: SimulationEngine;
+
+  /** Configuration for farming mechanics */
+  private config: FarmingConfig = {
+    lowFoodThreshold: 30,    // Create farms when avg food < 30
+    gridSize: 3000,
+    maxFarmsPerWorker: 1,    // Each worker can only work one farm
+  };
+
+  /** Track workers assigned to farms this tick (for positioning) */
+  private farmWorkerIds: Set<string> = new Set();
+
+  /** Map of worker ID to farm ID they're working this tick */
+  private workerToFarm: Map<string, string> = new Map();
 
   /**
    * Initializes the system with engine references.
@@ -40,22 +72,230 @@ export class FarmingSystem implements System {
 
   /**
    * Updates the system for one tick.
-   * Processes all farm plots: advance state, harvest, assign farmers.
+   * Workers must actively choose to work farms each tick.
    */
   update(tick: Tick): void {
-    // First, process existing farm plots
+    // 1. Clear previous tick's worker assignments
+    this.clearFarmWorkers();
+
+    // 2. Assign workers to farms (or create new farms if food is low)
+    this.assignFarmersAndCreateFarms(tick);
+
+    // 3. Advance farm states for plots with active workers
     this.advanceFarmStates(tick);
 
-    // Then harvest any ready plots
+    // 4. Process harvests for ready plots
     this.processHarvests(tick);
-
-    // Finally, assign farmers to empty plots
-    this.assignFarmers(tick);
   }
 
   /**
-   * Advances all farm plot states that have assigned farmers.
-   * Farm plots only progress when they have a farmer working them.
+   * Clears all worker assignments from the previous tick.
+   * Workers must actively re-assign each tick to continue working.
+   */
+  private clearFarmWorkers(): void {
+    this.farmWorkerIds.clear();
+    this.workerToFarm.clear();
+
+    // Clear farmer IDs from farm plots - workers must re-assign each tick
+    const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
+    for (const plot of farmPlots) {
+      const farmPlot = plot.getComponent<FarmPlotComponent>('FARM_PLOT');
+      if (farmPlot) {
+        farmPlot.farmerId = null;
+      }
+    }
+  }
+
+  /**
+   * Assigns workers to farms and creates new farms if food supply is low.
+   * Anyone productive can farm, prioritized by farming skill.
+   */
+  private assignFarmersAndCreateFarms(tick: Tick): void {
+    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+    const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
+
+    // Calculate current food supply
+    const foodStats = this.calculateFoodStats(participants);
+
+    // Get all available farm plots (any state except depleted/removed)
+    const availablePlots: Array<{ id: string; comp: FarmPlotComponent; entity: any }> = [];
+    for (const plot of farmPlots) {
+      const farmPlot = plot.getComponent<FarmPlotComponent>('FARM_PLOT');
+      if (farmPlot) {
+        availablePlots.push({ id: plot.id, comp: farmPlot, entity: plot });
+      }
+    }
+
+    // Find productive participants who could farm
+    const availableFarmers: Array<{
+      id: string;
+      entity: any;
+      farmingSkill: number;
+      currentFood: number;
+    }> = [];
+
+    for (const participant of participants) {
+      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
+      if (!lifespan || !lifespan.isProductive()) continue;
+
+      // Check if already assigned to mining (skip miners)
+      const position = participant.getComponent<PositionComponent>('POSITION');
+      if (position && position.workLocationId) {
+        // Check if working at a mine (not a farm)
+        const workLocation = this.engine.entityManager.get(position.workLocationId);
+        if (workLocation && workLocation.type === 'MINE') continue;
+      }
+
+      const labor = participant.getComponent<LaborComponent>('LABOR');
+      const farmingSkill = labor?.skills?.FARMING || 0.5;
+      const inventory = participant.getComponent<InventoryComponent>('INVENTORY');
+      const currentFood = inventory?.getQuantity('food') || 0;
+
+      availableFarmers.push({
+        id: participant.id,
+        entity: participant,
+        farmingSkill,
+        currentFood,
+      });
+    }
+
+    // Sort by need (less food = higher priority) then by skill
+    availableFarmers.sort((a, b) => {
+      // First prioritize those with less food
+      if (a.currentFood < 30 && b.currentFood >= 30) return -1;
+      if (b.currentFood < 30 && a.currentFood >= 30) return 1;
+      // Then by farming skill
+      return b.farmingSkill - a.farmingSkill;
+    });
+
+    // Determine how many farmers we need based on food supply
+    const needMoreFarms = foodStats.avgFoodPerPerson < this.config.lowFoodThreshold;
+
+    // Assign farmers to existing plots first
+    for (const farmer of availableFarmers) {
+      // Find a plot this farmer can work
+      let assignedPlot: { id: string; comp: FarmPlotComponent; entity: any } | null = null;
+
+      // Prefer plots in progress (PLANTING or GROWING) to complete them
+      for (const plot of availablePlots) {
+        if (plot.comp.farmerId === null) {
+          if (plot.comp.state === 'PLANTING' || plot.comp.state === 'GROWING') {
+            assignedPlot = plot;
+            break;
+          }
+        }
+      }
+
+      // If no in-progress plot, find an EMPTY or HARVEST plot
+      if (!assignedPlot) {
+        for (const plot of availablePlots) {
+          if (plot.comp.farmerId === null) {
+            if (plot.comp.state === 'EMPTY' || plot.comp.state === 'HARVEST') {
+              assignedPlot = plot;
+              break;
+            }
+          }
+        }
+      }
+
+      if (assignedPlot) {
+        // Assign this farmer to the plot
+        assignedPlot.comp.assignFarmer(farmer.id);
+        this.farmWorkerIds.add(farmer.id);
+        this.workerToFarm.set(farmer.id, assignedPlot.id);
+        this.updateFarmerPosition(farmer.entity, assignedPlot.id, assignedPlot.comp.position);
+      } else if (needMoreFarms) {
+        // No available plot and food is low - create a new farm
+        const newFarm = this.createFarm(tick);
+        if (newFarm) {
+          const farmComp = newFarm.getComponent<FarmPlotComponent>('FARM_PLOT')!;
+          farmComp.assignFarmer(farmer.id);
+          this.farmWorkerIds.add(farmer.id);
+          this.workerToFarm.set(farmer.id, newFarm.id);
+          this.updateFarmerPosition(farmer.entity, newFarm.id, farmComp.position);
+
+          // Add to available plots so it can be tracked
+          availablePlots.push({ id: newFarm.id, comp: farmComp, entity: newFarm });
+
+          this.engine.eventBus.emit('FARM_CREATED', tick, {
+            sourceEntityId: farmer.id,
+            targetEntityId: newFarm.id,
+            data: {
+              farmerId: farmer.id,
+              farmId: newFarm.id,
+              position: farmComp.position,
+            },
+          });
+        }
+      }
+      // If not needMoreFarms and no available plots, farmer does something else
+    }
+  }
+
+  /**
+   * Calculates food statistics for the population.
+   */
+  private calculateFoodStats(participants: any[]): { totalFood: number; avgFoodPerPerson: number } {
+    let totalFood = 0;
+
+    for (const p of participants) {
+      const inventory = p.getComponent<InventoryComponent>('INVENTORY');
+      if (inventory) {
+        totalFood += inventory.getQuantity('food');
+      }
+    }
+
+    const population = participants.length;
+    return {
+      totalFood,
+      avgFoodPerPerson: population > 0 ? totalFood / population : 0,
+    };
+  }
+
+  /**
+   * Updates a farmer's position to be at their assigned farm.
+   */
+  private updateFarmerPosition(
+    farmer: any,
+    farmPlotId: string,
+    farmPosition: { x: number; y: number }
+  ): void {
+    if (!farmer) return;
+
+    let position = farmer.getComponent<PositionComponent>('POSITION');
+    if (!position) {
+      // Create position component if it doesn't exist
+      position = new PositionComponent();
+      farmer.addComponent(position);
+      this.engine.entityManager.indexComponent(farmer.id, 'POSITION');
+    }
+
+    position.setWorkLocation(farmPlotId, farmPosition);
+  }
+
+  /**
+   * Creates a new farm plot at a random position.
+   */
+  private createFarm(tick: Tick): ReturnType<typeof this.engine.entityManager.create> | null {
+    const farm = this.engine.entityManager.create('FARM_PLOT', tick);
+
+    // Random position with padding from edges
+    const padding = 200;
+    const x = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+    const y = padding + this.engine.random.nextInt(0, this.config.gridSize - padding * 2);
+
+    const farmComponent = new FarmPlotComponent(x, y);
+    farm.addComponent(farmComponent);
+    farm.name = `Farm ${farm.id.slice(-6)}`;
+
+    this.engine.entityManager.indexComponent(farm.id, 'FARM_PLOT');
+
+    return farm;
+  }
+
+  /**
+   * Advances farm plot states for plots with active workers.
+   * Only plots with assigned farmers this tick will progress.
    */
   private advanceFarmStates(tick: Tick): void {
     const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
@@ -64,22 +304,36 @@ export class FarmingSystem implements System {
       const farmPlot = plot.getComponent<FarmPlotComponent>('FARM_PLOT');
       if (!farmPlot) continue;
 
-      // Only advance if there's a farmer assigned (except for HARVEST state)
-      if (farmPlot.farmerId || farmPlot.state === 'HARVEST') {
+      // Only advance if there's a farmer actively working this tick
+      if (farmPlot.farmerId) {
         farmPlot.ticksInState++;
 
-        // Each state lasts 1 tick, then advances to the next
-        // EMPTY -> PLANTING -> GROWING -> HARVEST
-        if (farmPlot.state !== 'EMPTY' && farmPlot.state !== 'HARVEST') {
-          farmPlot.advanceState();
+        // Advance state: EMPTY -> PLANTING -> GROWING -> HARVEST
+        // HARVEST is processed separately in processHarvests
+        if (farmPlot.state === 'EMPTY') {
+          farmPlot.advanceState(); // EMPTY -> PLANTING
+          this.engine.eventBus.emit('FARM_PLANTED', tick, {
+            sourceEntityId: farmPlot.farmerId,
+            targetEntityId: plot.id,
+            data: {
+              farmerId: farmPlot.farmerId,
+              farmId: plot.id,
+              newState: 'PLANTING',
+            },
+          });
+        } else if (farmPlot.state === 'PLANTING') {
+          farmPlot.advanceState(); // PLANTING -> GROWING
+        } else if (farmPlot.state === 'GROWING') {
+          farmPlot.advanceState(); // GROWING -> HARVEST
         }
+        // HARVEST state is handled in processHarvests
       }
     }
   }
 
   /**
-   * Processes harvests for plots in HARVEST state.
-   * Adds 100 food to the farmer's inventory.
+   * Processes harvests for plots in HARVEST state with active workers.
+   * Adds food to the farmer's inventory and resets the plot.
    */
   private processHarvests(tick: Tick): void {
     const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
@@ -88,7 +342,7 @@ export class FarmingSystem implements System {
       const farmPlot = plot.getComponent<FarmPlotComponent>('FARM_PLOT');
       if (!farmPlot || !farmPlot.isReadyToHarvest()) continue;
 
-      // Get the farmer
+      // Only harvest if there's a farmer working this tick
       if (farmPlot.farmerId) {
         const farmer = this.engine.entityManager.get(farmPlot.farmerId);
         if (farmer) {
@@ -109,77 +363,31 @@ export class FarmingSystem implements System {
             });
           }
         }
-      }
 
-      // Reset the plot to empty for next cycle
-      farmPlot.advanceState(); // HARVEST -> EMPTY
+        // Reset the plot to empty for next cycle
+        farmPlot.advanceState(); // HARVEST -> EMPTY
+      }
+      // If no farmer, plot stays in HARVEST state waiting for worker
     }
   }
 
   /**
-   * Assigns available farmers to empty farm plots.
-   * Prioritizes participants with farming skills.
+   * Checks if a worker is assigned to a farm this tick.
+   *
+   * @param workerId - The ID of the worker to check
+   * @returns true if the worker is farming this tick
    */
-  private assignFarmers(tick: Tick): void {
-    const farmPlots = this.engine.entityManager.getByType('FARM_PLOT');
-    const participants = this.engine.entityManager.getByType('PARTICIPANT');
+  isWorkerOnFarm(workerId: string): boolean {
+    return this.farmWorkerIds.has(workerId);
+  }
 
-    // Find all empty plots that need farmers
-    const emptyPlots: FarmPlotComponent[] = [];
-    for (const plot of farmPlots) {
-      const farmPlot = plot.getComponent<FarmPlotComponent>('FARM_PLOT');
-      if (farmPlot && farmPlot.needsFarmer()) {
-        emptyPlots.push(farmPlot);
-      }
-    }
-
-    if (emptyPlots.length === 0) return;
-
-    // Find productive participants who could farm
-    // We'll assign one farmer per plot, prioritizing those with farming skills
-    const availableFarmers: Array<{ id: string; farmingSkill: number }> = [];
-
-    for (const participant of participants) {
-      const lifespan = participant.getComponent<LifespanComponent>('LIFESPAN');
-      if (!lifespan || !lifespan.isProductive()) continue;
-
-      // Check if this participant is already farming a plot
-      let alreadyFarming = false;
-      for (const plot of farmPlots) {
-        const farmPlot = plot.getComponent<FarmPlotComponent>('FARM_PLOT');
-        if (farmPlot && farmPlot.farmerId === participant.id) {
-          alreadyFarming = true;
-          break;
-        }
-      }
-
-      if (!alreadyFarming) {
-        // Get farming skill level
-        const labor = participant.getComponent('LABOR');
-        const farmingSkill = (labor as { skills?: { FARMING?: number } })?.skills?.FARMING || 0.5;
-        availableFarmers.push({ id: participant.id, farmingSkill });
-      }
-    }
-
-    // Sort by farming skill (highest first)
-    availableFarmers.sort((a, b) => b.farmingSkill - a.farmingSkill);
-
-    // Assign farmers to empty plots
-    const plotsToFill = Math.min(emptyPlots.length, availableFarmers.length);
-    for (let i = 0; i < plotsToFill; i++) {
-      const plot = emptyPlots[i];
-      const farmer = availableFarmers[i];
-
-      plot.assignFarmer(farmer.id);
-      plot.advanceState(); // EMPTY -> PLANTING
-
-      // Emit planting event
-      this.engine.eventBus.emit('FARM_PLANTED', tick, {
-        data: {
-          farmerId: farmer.id,
-          newState: 'PLANTING',
-        },
-      });
-    }
+  /**
+   * Gets the farm ID a worker is assigned to this tick.
+   *
+   * @param workerId - The ID of the worker to check
+   * @returns The farm ID or undefined if not farming
+   */
+  getWorkerFarm(workerId: string): string | undefined {
+    return this.workerToFarm.get(workerId);
   }
 }

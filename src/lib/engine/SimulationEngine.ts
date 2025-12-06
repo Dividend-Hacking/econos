@@ -175,11 +175,11 @@ export class SimulationEngine {
     // Create initial participants
     await this.createInitialPopulation();
 
-    // Create initial resources, assets, animals, and farm plots
+    // Create initial resources, assets, and animals
+    // Note: Farm plots are created dynamically by FarmingSystem when food is needed
     this.createInitialResources();
     this.createInitialAssets();
     this.createInitialAnimals();
-    this.createInitialFarms();
 
     // Register all systems in priority order (they'll be initialized in the loop below)
     // Priority order ensures proper causality in the 10-tick lifespan model
@@ -637,32 +637,6 @@ export class SimulationEngine {
 
       animal.addComponent(new AnimalComponent(x, y));
       this.entityManager.indexComponent(animal.id, 'ANIMAL');
-    }
-  }
-
-  /**
-   * Creates initial farm plots for agriculture.
-   * Farm plots start in EMPTY state, ready for farmers to plant.
-   * Scaled to ensure food sustainability even for small populations.
-   */
-  private createInitialFarms(): void {
-    const gridSize = 3000; // Match visual grid size
-    const padding = 200;
-
-    // Scale farms with population: 2 farms per participant, minimum 2
-    // This ensures even a single participant can establish farming early
-    const farmCount = Math.max(2, this.config.population.initialCount * 2);
-
-    for (let i = 0; i < farmCount; i++) {
-      const farm = this.entityManager.create('FARM_PLOT', 0);
-      farm.name = `Farm Plot ${i + 1}`;
-
-      // Random position, spread out across the grid
-      const x = padding + this.random.nextInt(0, gridSize - padding * 2);
-      const y = padding + this.random.nextInt(0, gridSize - padding * 2);
-
-      farm.addComponent(new FarmPlotComponent(x, y));
-      this.entityManager.indexComponent(farm.id, 'FARM_PLOT');
     }
   }
 
