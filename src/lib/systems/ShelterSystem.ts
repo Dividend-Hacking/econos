@@ -454,37 +454,66 @@ export class ShelterSystem implements System {
 
   /**
    * Finds the optimal location for a new shelter.
-   * Shelters MUST be placed at farm or mine locations - nowhere else.
-   *
-   * Priority order:
-   * 1. At a farm position
-   * 2. At a mine position
-   * 3. Return null (don't build if no farms/mines exist)
+   * Shelters are clustered near existing farms, mines, and shelters using the same
+   * clustering logic as farms - picking a random existing structure and placing
+   * within ~100px offset to form natural settlement clusters.
    *
    * @returns Position for new shelter, or null if no farms/mines exist
    */
   private findOptimalShelterLocation(): { x: number; y: number } | null {
     const farms = this.engine.entityManager.getByType('FARM_PLOT');
     const mines = this.engine.entityManager.getByType('MINE');
+    const shelters = this.engine.entityManager.getByType('SHELTER');
 
-    // Priority 1: Place at a farm location
-    if (farms.length > 0) {
-      const farm = farms[0].getComponent<FarmPlotComponent>('FARM_PLOT');
-      if (farm) {
-        return { x: farm.position.x, y: farm.position.y };
+    // Collect all potential cluster points (farms, mines, existing shelters)
+    const clusterPoints: Array<{ x: number; y: number }> = [];
+
+    // Add farm positions
+    for (const farm of farms) {
+      const farmComp = farm.getComponent<FarmPlotComponent>('FARM_PLOT');
+      if (farmComp) {
+        clusterPoints.push({ x: farmComp.position.x, y: farmComp.position.y });
       }
     }
 
-    // Priority 2: Place at a mine location
-    if (mines.length > 0) {
-      const mine = mines[0].getComponent<MineComponent>('MINE');
-      if (mine) {
-        return { x: mine.position.x, y: mine.position.y };
+    // Add mine positions
+    for (const mine of mines) {
+      const mineComp = mine.getComponent<MineComponent>('MINE');
+      if (mineComp) {
+        clusterPoints.push({ x: mineComp.position.x, y: mineComp.position.y });
       }
     }
 
-    // No farms or mines exist - don't build shelter
-    return null;
+    // Add existing shelter positions (so new shelters cluster near old ones too)
+    for (const shelter of shelters) {
+      const shelterComp = shelter.getComponent<ShelterComponent>('SHELTER');
+      if (shelterComp) {
+        clusterPoints.push({ x: shelterComp.position.x, y: shelterComp.position.y });
+      }
+    }
+
+    // No cluster points exist - don't build shelter
+    if (clusterPoints.length === 0) {
+      return null;
+    }
+
+    // Pick a random cluster point (same logic as FarmingSystem)
+    const targetPoint = this.engine.random.pick(clusterPoints);
+    if (!targetPoint) {
+      return null;
+    }
+
+    // Place within ~100 pixels of the target point (same offset as farms)
+    const offset = 100;
+    const padding = 200;
+    let x = targetPoint.x + this.engine.random.nextInt(-offset, offset);
+    let y = targetPoint.y + this.engine.random.nextInt(-offset, offset);
+
+    // Clamp to grid bounds
+    x = Math.max(padding, Math.min(this.config.gridSize - padding, x));
+    y = Math.max(padding, Math.min(this.config.gridSize - padding, y));
+
+    return { x, y };
   }
 
   /**
